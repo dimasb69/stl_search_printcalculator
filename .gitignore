@@ -1,0 +1,7 @@
+/build/dist
+*.md
+.claude/
+.gitnore
+.opencode/
+.venv/
+
