@@ -1,7 +1,14 @@
 /build/dist
-*.md
+AGENTS.md
+CLAUDE.md
+MEMORY.md
+initial_promp.md
+prompts.md
+.git/
 .claude/
 .gitnore
 .opencode/
 .venv/
+.ruff_cache/
+.pytest_cache/
 
