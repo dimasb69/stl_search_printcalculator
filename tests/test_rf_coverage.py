@@ -432,11 +432,11 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     },
     "RF-49": {
         "tests": [
-            "test_calculator_wiring.py::test_calculator_window_contains_no_scroll_area",
+            "test_calculator_wiring.py::test_calculator_window_allows_scrolling_to_reach_all_content",
             "test_calculator_wiring.py::test_calculator_window_minimum_size_is_1100x720",
-            "test_calculator_wiring.py::test_all_fields_and_results_fit_inside_the_minimum_viewport",
+            "test_calculator_wiring.py::test_calculator_window_content_is_reachable_by_scrolling_at_minimum_size",
         ],
-        "demos": ["demo C6 (T61): ventana 1100×720 con todo visible, sin scroll"],
+        "demos": ["demo C6a (T67): ventana 1100×720 con el cuerpo alcanzable desplazando"],
     },
     "RF-50": {
         "tests": [
@@ -514,10 +514,14 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     },
     "RF-63": {
         "tests": [
+            "test_printing_cost.py::test_print_cost_inputs_default_to_the_usd_source_variant",
             "test_calculator_wiring.py::test_currency_combo_relabels_without_changing_values",
             "test_calculator_wiring.py::test_every_amount_shows_the_selected_currency_code",
+            "test_calculator_wiring.py::test_usd_amounts_are_shown_with_the_dollar_symbol",
         ],
-        "demos": ["demo C6 (T61): cambiar moneda → solo cambia la etiqueta"],
+        "demos": [
+            "demo C6a (T67): importes USD con `$` + código; al cambiar moneda solo cambia el código"
+        ],
     },
 }
 
@@ -716,3 +720,13 @@ def test_c6_rfs_have_real_tests_not_only_demos():
 def test_suite_has_not_regressed_below_the_c6_baseline():
     """T59: sin regresiones sobre la línea base de 464 tests (plan C6)."""
     assert len(collected_node_ids()) >= C6_BASELINE
+
+
+# ---------- T65 (C6a): suelo y cobertura de la enmienda C6a ----------
+
+C6A_BASELINE = 496  # suite al cerrar C6 (T62): 496 tests, verificada 2026-12-08
+
+
+def test_suite_has_not_regressed_below_the_c6a_baseline():
+    """T65: sin regresiones sobre la línea base de 496 tests (plan C6a)."""
+    assert len(collected_node_ids()) >= C6A_BASELINE

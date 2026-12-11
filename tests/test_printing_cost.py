@@ -16,18 +16,18 @@ from stlhub.core.printing_cost import (
 # ---------- T54: modelo y sanitización ----------
 
 
-def test_print_cost_inputs_default_to_the_eur_source_variant():
-    """RF-58: defaults = variante EUR literal de la fuente (o.EUR de Prusa)."""
+def test_print_cost_inputs_default_to_the_usd_source_variant():
+    """RF-63: defaults = variante USD literal de la fuente (enmienda C6a)."""
     inputs = PrintCostInputs()
-    assert inputs.currency == "EUR"
-    assert inputs.spool_price == 29.99
+    assert inputs.currency == "USD"
+    assert inputs.spool_price == 24.99
     assert inputs.spool_weight_g == 1000
     assert inputs.markup_percent == 20
     assert inputs.power_w == 100
-    assert inputs.energy_price == 0.2
-    assert inputs.prep_rate == 15
-    assert inputs.post_rate == 15
-    assert inputs.printer_price == 780
+    assert inputs.energy_price == 0.12
+    assert inputs.prep_rate == 20
+    assert inputs.post_rate == 20
+    assert inputs.printer_price == 750
     assert inputs.investment_years == 2
     assert inputs.daily_usage_hours == 6
     assert inputs.repair_percent == 5
@@ -105,7 +105,7 @@ def test_filament_cost_matches_the_source_example():
     default = calculate_print_cost(
         PrintCostInputs(weight_g=20, copies=1)
     )  # 29.99/1000 × 20 × 1.20
-    assert default.filament == pytest.approx(0.71976, rel=1e-4)
+    assert default.filament == pytest.approx(0.59976, rel=1e-4)  # 24.99×20/1000×1.2
 
 
 def test_electricity_cost_matches_the_source_values():

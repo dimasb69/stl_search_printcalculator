@@ -1,7 +1,8 @@
 # src/stlhub/ui/views/calculator.py — C6/T56: ventana de la calculadora (RF-47…RF-50)
-# Estructura de la ventana: dos columnas de campos (RF-48) sin ningún
-# `QScrollArea` (RF-49) y mínimo 1100×720. La vista SOLO pinta y emite
-# `save_requested`; el cálculo vive en `core/printing_cost.py` (constitución nº 3).
+# Estructura de la ventana: dos columnas de campos (RF-48) dentro de un único
+# `QScrollArea` (RF-49, enmienda C6a: el cuerpo es alcanzable desplazando) y
+# mínimo 1100×720. La vista SOLO pinta y emite `save_requested`; el cálculo
+# vive en `core/printing_cost.py` (constitución nº 3).
 # Código en inglés; textos de la UI en español (constitución nº 6).
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +35,19 @@ def _field(value: object) -> QLineEdit:
     edit = QLineEdit(text)
     edit.setAlignment(Qt.AlignmentFlag.AlignRight)
     return edit
+
+
+def _format_amount(value: float, locale: QLocale, currency: str) -> str:
+    """Importe con 2 decimales + código de moneda elegido (RF-63).
+
+    Enmienda C6a: la moneda por defecto es USD y su importe se muestra con el
+    símbolo `$` delante (`$0,20 USD`); el resto de monedas solo llevan el
+    código. La rama «—» (sección desactivada) no llevan `$` (RF-57).
+    """
+    number = locale.toString(value, "f", 2)
+    if currency == "USD":
+        return f"${number} {currency}"
+    return f"{number} {currency}"
 
 
 def _section(title: str) -> tuple[QGroupBox, QFormLayout]:
@@ -71,7 +86,8 @@ class CalculatorWindow(QWidget):
     """Ventana independiente con la calculadora de precios de impresión (RF-47).
 
     No es modal: MainWindow la abre como ventana aparte (RF-47/RF-30: las
-    tres vistas existentes no se tocan). Atributos públicos = contrato de
+    tres vistas existentes no se tocan). El cuerpo va dentro de un
+    `QScrollArea` (RF-49, enmienda C6a). Atributos públicos = contrato de
     tests (patrón `ModelCard`, plan §5).
     """
 
@@ -177,8 +193,9 @@ class CalculatorWindow(QWidget):
         self._set_subtotal("labor", "Mano de obra", breakdown.labor, locale, inputs)
         self._set_subtotal("machine", "Impresora", breakdown.machine, locale, inputs)
         self._set_subtotal("others", "Otros", breakdown.others, locale, inputs)
-        total = locale.toString(breakdown.total, "f", 2)
-        self.total_label.setText(f"{total} {inputs.currency}")
+        self.total_label.setText(
+            _format_amount(breakdown.total, locale, inputs.currency)
+        )
         self.messages_label.setText("\n".join(breakdown.messages))
 
     def _set_subtotal(
@@ -191,19 +208,27 @@ class CalculatorWindow(QWidget):
     ) -> None:
         """RF-57: sección desactivada (`None`) → «—»; activa → importe.
 
-        RF-63: cada importe lleva el código de moneda elegido, sin convertir.
+        RF-63: cada importe lleva el código de moneda elegido, sin convertir;
+        en USD (moneda por defecto, enmienda C6a) además el símbolo `$`.
         """
         label = self.subtotal_label(group)
         if value is None:
             label.setText(f"{title}: — {inputs.currency}")
         else:
-            label.setText(
-                f"{title}: {locale.toString(value, 'f', 2)} {inputs.currency}"
-            )
+            label.setText(f"{title}: {_format_amount(value, locale, inputs.currency)}")
 
     # ------------------------------------------------------------------
     def _build_layout(self) -> None:
+        # C6a (RF-49): el cuerpo entero vive en un `QScrollArea`
+        # (widgetResizable) para que todos los campos y resultados sean
+        # alcanzables desplazando; el mínimo 1100×720 sigue en la ventana.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        scroll.setWidget(body)
         root = QVBoxLayout(self)
+        root.addWidget(scroll)
+        body_layout = QVBoxLayout(body)
         columns = QHBoxLayout()
         left = QGroupBox("Impresión, filamento y electricidad")
         right = QGroupBox("Mano de obra, impresora y totales")
@@ -270,8 +295,8 @@ class CalculatorWindow(QWidget):
 
         columns.addWidget(left)
         columns.addWidget(right)
-        root.addLayout(columns, 1)
-        root.addWidget(self.messages_label)
+        body_layout.addLayout(columns, 1)
+        body_layout.addWidget(self.messages_label)
 
         self._subtotals = {
             "filament": filament_subtotal,

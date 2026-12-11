@@ -51,11 +51,16 @@ def make_window() -> CalculatorWindow:
 
 
 def column_groups(window: CalculatorWindow) -> list[QGroupBox]:
-    """Las dos columnas: `QGroupBox` HIJOS DIRECTOS de la ventana (hermanos)."""
+    """Las dos columnas: `QGroupBox` CON TÍTULO dentro del cuerpo.
+
+    C6a: el cuerpo vive dentro de un `QScrollArea`, así que los grupos ya no
+    son hijos directos de la ventana; se buscan por título (las secciones de
+    `_section` son `QGroupBox` sin título).
+    """
     return [
         child
-        for child in window.children()
-        if isinstance(child, QGroupBox)
+        for child in window.findChildren(QGroupBox)
+        if child.title()
     ]
 
 
@@ -70,10 +75,20 @@ def test_calculator_window_has_two_columns_of_fields():
     assert sum(counts) == 19, "los 19 campos de entrada deben estar repartidos"
 
 
-def test_calculator_window_contains_no_scroll_area():
-    """RF-49: sin `QScrollArea` en todo el árbol de widgets."""
+def test_calculator_window_allows_scrolling_to_reach_all_content():
+    """RF-49 (C6a): exactamente un `QScrollArea` envolviendo el cuerpo."""
     window = make_window()
-    assert window.findChildren(QScrollArea) == []
+    areas = window.findChildren(QScrollArea)
+    assert len(areas) == 1, "una única área desplazable envolviendo el cuerpo"
+    scroll = areas[0]
+    assert scroll.widgetResizable()
+    groups = column_groups(window)
+    assert len(groups) == 2, "el cuerpo debe tener exactamente dos columnas"
+    assert all(scroll.isAncestorOf(group) for group in groups), (
+        "las columnas deben quedar dentro del área desplazable"
+    )
+    assert scroll.isAncestorOf(window.total_label)
+    assert scroll.isAncestorOf(window.messages_label)
 
 
 def test_calculator_window_minimum_size_is_1100x720():
@@ -189,9 +204,9 @@ def test_editing_a_field_recalculates_the_total_immediately(tmp_path, monkeypatc
     calc = open_calculator(window)
     calc.electricity_check.setChecked(True)  # el tiempo pasa a costar
     before = calc.total_label.text()
-    calc.hours_field.setText("2")  # 2 h × 100 W × 0,2 €/kWh = 0,04
+    calc.hours_field.setText("2")  # 2 h × 100 W × 0,12 USD/kWh = 0,024 → 0,02
     assert calc.total_label.text() != before
-    assert "0,04" in calc.total_label.text()
+    assert "0,02" in calc.total_label.text()
 
 
 def test_disabling_an_optional_section_shows_dash_and_lowers_the_total(tmp_path, monkeypatch):
@@ -229,9 +244,9 @@ def test_currency_combo_relabels_without_changing_values(tmp_path, monkeypatch):
     before = {
         name: getattr(calc, name).text() for name in FIELD_ATTRIBUTES
     }
-    assert "EUR" in calc.total_label.text()
-    calc.currency_combo.setCurrentText("USD")
     assert "USD" in calc.total_label.text()
+    calc.currency_combo.setCurrentText("EUR")
+    assert "EUR" in calc.total_label.text()
     after = {name: getattr(calc, name).text() for name in FIELD_ATTRIBUTES}
     assert after == before  # ningún campo se modifica (RF-63)
 
@@ -273,8 +288,8 @@ def test_app_config_accepts_a_missing_calculator_key():
 
     config = AppConfig.model_validate({"page_size": 12})
     assert config.page_size == 12
-    assert config.calculator.currency == "EUR"
-    assert config.calculator.spool_price == 29.99
+    assert config.calculator.currency == "USD"
+    assert config.calculator.spool_price == 24.99
 
 
 def test_closing_the_calculator_saves_its_values_to_config(tmp_path, monkeypatch):
@@ -335,7 +350,7 @@ def test_corrupt_config_shows_spanish_message_and_opens_with_defaults(
     calc = open_calculator(window)  # sin excepción propagada
     assert calc.hours_field.text() == "0"
     assert calc.copies_field.text() == "1"
-    assert calc.currency_combo.currentText() == "EUR"
+    assert calc.currency_combo.currentText() == "USD"
     message = window.statusBar().currentMessage()
     assert message, "la barra de estado debe mostrar el aviso en español"
     assert "corrupto" in message.lower() or "ajustes" in message.lower()
@@ -344,8 +359,11 @@ def test_corrupt_config_shows_spanish_message_and_opens_with_defaults(
 # ---------- T60: validación final C6 — verificaciones del recorrido ----------
 
 
-def test_all_fields_and_results_fit_inside_the_minimum_viewport(tmp_path, monkeypatch):
-    """RF-49: en 1100×720 TODOS los campos y resultados quedan dentro (sin scroll)."""
+def test_calculator_window_content_is_reachable_by_scrolling_at_minimum_size(
+    tmp_path, monkeypatch
+):
+    """RF-49 (C6a): en 1100×720 todo el cuerpo está en el área desplazable y,
+    con la barra al final, el total queda visible en el viewport (alcanzable)."""
     monkeypatch.setattr(
         "stlhub.core.config.config_file", lambda: tmp_path / "config.json"
     )
@@ -356,6 +374,11 @@ def test_all_fields_and_results_fit_inside_the_minimum_viewport(tmp_path, monkey
     calc.resize(1100, 720)
     calc.show()
     QApplication.processEvents()
+    areas = calc.findChildren(QScrollArea)
+    assert len(areas) == 1
+    scroll = areas[0]
+    content = scroll.widget()
+    assert content is not None, "el área debe envolver un widget de contenido"
     rect = calc.rect()
     assert (rect.width(), rect.height()) == (1100, 720)
     widgets = [
@@ -379,10 +402,22 @@ def test_all_fields_and_results_fit_inside_the_minimum_viewport(tmp_path, monkey
     outside = [
         widget.objectName() or widget.text()
         for widget in widgets
-        if widget.mapTo(calc, widget.rect().bottomRight()).y() > rect.height()
-        or widget.mapTo(calc, widget.rect().bottomRight()).x() > rect.width()
+        if widget.mapTo(content, widget.rect().bottomRight()).y() > content.height()
+        or widget.mapTo(content, widget.rect().bottomRight()).x() > content.width()
     ]
-    assert not outside, f"fuera del viewport 1100×720: {outside}"
+    assert not outside, f"fuera del contenido desplazable: {outside}"
+    # barra al final -> el total debe caer dentro del viewport (alcanzable)
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    QApplication.processEvents()
+    viewport = scroll.viewport()
+    top = calc.total_label.mapTo(viewport, calc.total_label.rect().topLeft()).y()
+    bottom = calc.total_label.mapTo(
+        viewport, calc.total_label.rect().bottomRight()
+    ).y()
+    assert 0 <= top and bottom <= viewport.height(), (
+        "con la barra al final el total debe quedar visible en el viewport"
+    )
 
 
 def test_every_amount_shows_the_selected_currency_code(tmp_path, monkeypatch):
@@ -396,10 +431,37 @@ def test_every_amount_shows_the_selected_currency_code(tmp_path, monkeypatch):
     calc = open_calculator(window)
     calc.weight_field.setText("20")
     for group in ("filament", "electricity", "labor", "machine", "others"):
-        assert "EUR" in calc.subtotal_label(group).text(), group
-    assert "EUR" in calc.total_label.text()
+        assert "USD" in calc.subtotal_label(group).text(), group
+    assert "USD" in calc.total_label.text()
     calc.currency_combo.setCurrentText("CZK")
     for group in ("filament", "electricity", "labor", "machine", "others"):
         assert "CZK" in calc.subtotal_label(group).text(), group
     assert "CZK" in calc.total_label.text()
     assert calc.weight_field.text() == "20"  # sin convertir ni modificar (RF-63)
+
+
+def test_usd_amounts_are_shown_with_the_dollar_symbol(tmp_path, monkeypatch):
+    """RF-63 (C6a): en USD (moneda por defecto) cada importe lleva `$` + código;
+    al cambiar a EUR, sin `$` y con `EUR`. Ningún campo modificado."""
+    monkeypatch.setattr(
+        "stlhub.core.config.config_file", lambda: tmp_path / "config.json"
+    )
+    close_calculator_windows()
+    create_application()
+    window = build_window()
+    calc = open_calculator(window)
+    calc.electricity_check.setChecked(True)
+    calc.machine_check.setChecked(True)
+    calc.weight_field.setText("20")
+    for group in ("filament", "electricity", "labor", "machine", "others"):
+        text = calc.subtotal_label(group).text()
+        assert "$" in text and "USD" in text, (group, text)
+    assert "$" in calc.total_label.text()
+    assert "USD" in calc.total_label.text()
+    calc.currency_combo.setCurrentText("EUR")
+    for group in ("filament", "electricity", "labor", "machine", "others"):
+        text = calc.subtotal_label(group).text()
+        assert "$" not in text and "EUR" in text, (group, text)
+    assert "$" not in calc.total_label.text()
+    assert "EUR" in calc.total_label.text()
+    assert calc.weight_field.text() == "20"  # ningún campo modificado (RF-63)

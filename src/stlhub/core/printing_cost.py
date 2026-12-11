@@ -15,32 +15,32 @@ from pydantic import BaseModel, Field
 class PrintCostInputs(BaseModel):
     """Entrada de la calculadora; también es lo que se persiste (RF-58/59).
 
-    Defaults = variante EUR literal de la fuente (`o.EUR` del script de Prusa).
+    Defaults = variante USD literal de la fuente (enmienda C6a, 2026-12-08).
     """
 
-    currency: Literal["USD", "EUR", "GBP", "CZK"] = "EUR"
+    currency: Literal["USD", "EUR", "GBP", "CZK"] = "USD"
     # Impresión (RF-51)
     hours: int = 0
     minutes: int = 0
     weight_g: float = 0.0
     copies: int = 1
     # Filamento (RF-52)
-    spool_price: float = 29.99
+    spool_price: float = 24.99
     spool_weight_g: float = 1000.0
     markup_percent: float = 20.0
     # Electricidad opcional (RF-53)
     electricity_enabled: bool = False
     power_w: float = 100.0
-    energy_price: float = 0.2
+    energy_price: float = 0.12
     # Mano de obra opcional (RF-54)
     labor_enabled: bool = True
     prep_minutes: float = 0.0
-    prep_rate: float = 15.0
+    prep_rate: float = 20.0
     post_minutes: float = 0.0
-    post_rate: float = 15.0
+    post_rate: float = 20.0
     # Impresora opcional / amortización (RF-55)
     machine_enabled: bool = False
-    printer_price: float = 780.0
+    printer_price: float = 750.0
     investment_years: float = 2.0
     daily_usage_hours: float = 6.0
     repair_percent: float = 5.0
