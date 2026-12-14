@@ -767,3 +767,135 @@ Formato de importes en la vista (`QLocale("es_ES")`, coma decimal): USD → **`$
 - **`$` + `QLocale es_ES`** → coma decimal (`$0,20 USD`); los tests de núcleo siguen sin locale (floats con `approx`).
 - **Persistencia**: un `config.json` del usuario con valores EUR guardados se restaura tal cual (RF-59 no cambia); solo los arranques **nuevos** usan los defaults USD.
 - **RF-12/RF-30 no se tocan**; sin dependencias nuevas; sin red; `core/` sin Qt (constitución nº 3).
+
+## Cambio C8 — baja del flujo de descargas + ventana de ampliación de miniaturas con zoom (RF-64…RF-67)
+
+> Sección añadida al plan para el cambio **C8 APROBADO** en spec (2026-12-11: el usuario aprobó el diff completo, decidió además **bajar RF-25**, **aprobó esta sección de plan** y resolvió **retirar `trimesh`** de `requirements.txt`; RF-8 se conserva por decisión). No reescribe M0–M11 ni las secciones C1–C6a. Cero código productivo: solo diseño. Estado de cobertura heredado: la suite está en **496 passed + 2 fallos heredados** (`test_spec_declares_exactly_rf_1_through_rf_63` y `test_every_rf_has_at_least_one_test_or_demo`, porque la spec ya declara 57 RF) + `ruff` limpio → este hito cierra esos 2 fallos al reescribir el rango, borra el flujo de descargas y añade el zoom (RF-64…67). Deroga todo lo que M4/M5, las secciones C3 y la propia spec previa decían sobre descargas, cola, gestor, `trimesh` y ruta de descargas: la baja manda.
+
+### 1. Alcance / RF
+- **RF eliminados (10, sin renumerar)**: **RF-14…RF-20** (cola, progreso, guardado en `/Descargas/{Plataforma}/{Modelo}/`, extensiones, reintento, validación `trimesh`), **RF-25** (ruta de descargas, baja aprobada) y **RF-35/RF-36** (resolución de fichero MMF/MakerWorld). La spec declara **RF-1…RF-67 con huecos en {14…20, 25, 35, 36} = 57 RF**.
+- **RF enmendados (4, ya aplicados y aprobados en spec)**: **RF-3** («para buscar», sin «descargar»), **RF-12** (cuadrícula sin «y botón de descarga»), **RF-28** («ejecuta la red», sin «y las descargas»), **RF-30** (dos vistas: Explorador + Bóveda/Configuración).
+- **RF nuevos (4)**: **RF-64** (clic en miniatura → ventana aparte al mayor tamaño posible conservando proporción), **RF-65** (zoom con la rueda), **RF-66** (desplazamiento arrastrando), **RF-67** (Escape/botón cierra y el Explorador queda operativo).
+- **Intactos**: RF-8 (`download_url` **conservado** por decisión, sin consumidor en UI), RF-13/RF-41/RF-42 (miniaturas/caché), RF-21 (vault), RF-43…RF-46 (enlace a la página) y RF-47…RF-63 (calculadora). **RF-12 solo con su enmienda aprobada; RF-30 solo su enmienda.**
+- **Fuera de alcance** (detalle en §8): reintroducir descargas, render 3D/recorte/descarga de la imagen ampliada, red o navegador, dependencias nuevas.
+
+### 2. Estructura de módulos a tocar (solo diseño)
+| Módulo | Antes (evidencia hoy) | Después (C8) | RF |
+|---|---|---|---|
+| `src/stlhub/ui/app.py` | import `DownloadQueue, build_download_worker` (l.36) y `DownloadsView` (l.50); `VIEW_NAMES = ("explorer", "downloads", "vault")` (l.99); `self.downloads_view` (l.137); conecta `vault_view.choose_downloads_root_requested` (l.154-155); `DownloadQueue` (l.163); `download_requested`/`retry_requested` (l.164-165); `set_downloads_root` (l.169, 171); `_nav_buttons` (l.174-175); `_choose_downloads_root` (l.362-377); `_on_download_requested` (l.469); `_on_retry_requested` (l.525) | `VIEW_NAMES = ("explorer", "vault")`; fuera cola, `DownloadsView`, los 2 handlers, el selector de ruta y sus 2 conexiones; **nuevo** `thumbnail_zoom_requested` conectado en `MainWindow` con handler `_on_thumbnail_zoom` **reutilizando el patrón `_open_calculator`** (l.201-220: `if self._zoom_window is None: …` + `show()/raise_()/activateWindow()`) e instanciado en `MainWindow` como `_zoom_window: ZoomWindow \| None = None`; `calculator_button` y `vault_view` de credenciales **intactos** | RF-30, RF-64…67, RF-25 |
+| `src/stlhub/ui/views/explorer.py` | `ModelCard.download_button` «Descargar» + `download_requested` (l.33, 51-53); `thumbnail_label` `QLabel` **no clicable** (l.42-45, 57); `page_button` añadido «DEBAJO de Descargar» (l.65-75); `ExplorerView.download_requested` (l.104) re-emitido en `set_page` (l.186); `_thumbnail_for`/`set_thumbnail_for` (l.213, 219) | fuera `download_button` y la señal `download_requested` (línea 61 y 186); `thumbnail_label` **clicable** (cursor de mano, tooltip, `mousePressEvent`/`Release`) que emite la **nueva señal `thumbnail_zoom_requested = Signal(object)`**; `ExplorerView` la re-emite resolviendo el path con `_thumbnail_for(model)` **ya existente** (sin red, RF-13/RF-34); `page_button` queda como único botón de la tarjeta (RF-44 intacto); `_thumbnail_for`/`set_thumbnail_for` **sin cambios** | RF-12, RF-64, RF-41 |
+| `src/stlhub/ui/views/downloads.py` | `DownloadsView` completa (progreso, reintento) | **fichero eliminado** | RF-15, RF-30 |
+| `src/stlhub/core/download.py` | `DownloadQueue` (l.35), `run_queue` (l.88), `sanitize_name`/`sanitize_filename`/`check_extension`/`unique_dest`/`prepare_download_path`/`download_filename`/`partial_path` (l.107-185), `validate_mesh_file`+`_validate_*` (l.212-291), `fetch_and_validate` (l.291), `build_download_worker` (l.325) | **fichero eliminado** (limpieza completa, §6 decisión 1) | RF-14…20 |
+| `src/stlhub/core/models.py` | `DownloadTask` (l.54) | **clase eliminada**; `Model3D.download_url` (l.26) **se conserva** (RF-8) | RF-14/15 |
+| `src/stlhub/core/config.py` | `DEFAULT_DOWNLOADS_ROOT` (l.15), `AppConfig.downloads_root` (l.23), `model_download_dir()` (l.44); cabecera cita RF-16/RF-25 | **campo, constante y función eliminados**; cabecera sin RF-16/RF-25; `thumbnail_cache_max_bytes`, `page_size`, `calculator` **intactos**; `load_config()`/`ConfigError` (RF-32) intactos | RF-25, RF-16 |
+| `src/stlhub/core/adapters/` | `download()` abstracta en `base.py` (l.92) + implementación por defecto (`base.py` l.284) y `download_resolving()` (l.315); implementaciones en `mymimifactory.py` (l.72), `makerworld.py` (l.111), `printables.py` (l.103) | **métodos `download*` eliminados** de la interfaz y de los adaptadores que los implementan; `search()`, `parse_search`, `page_url` y `download_url` **intactos** | RF-17, RF-35/36 |
+| `src/stlhub/ui/views/vault_view.py` | `choose_downloads_root_requested` (l.37), `_downloads_root` (l.41), `downloads_root_label`/`choose_root_button` (l.65-68), `set_downloads_root`/`downloads_root` (l.112-117) | **selector de ruta eliminado** (RF-25); formulario de credenciales, «probar conexión» y mensajes **intactos** (RF-21…24) | RF-25, RF-21 |
+| `src/stlhub/ui/views/zoom.py` (**nuevo**) | — | `ZoomWindow`: ventana top-level **de instancia única** (patrón calculadora), imagen desde un `Path`, rueda = zoom, arrastre = desplazar, Escape/botón «✕ Cerrar»; **sin red, sin `core/`** (solo PySide6) | RF-64…67 |
+| `src/stlhub/core/thumbnails.py` | `ThumbnailCache.get/path_for` (l.37-53), `fetch_thumbnail` (l.80) | **sin cambios** (el zoom solo lee de la caché) | RF-13 |
+| `src/stlhub/core/errors.py` | `DownloadError` | **eliminado** si queda sin uso tras la baja (verificar en la tarea de limpieza; `ConfigError`/`PlatformError`/`AuthRequiredError` intactos) | RF-32 |
+| `src/stlhub/bridge.py`, `src/stlhub/core/search.py` | — | **sin cambios** | RF-28 |
+
+### 3. Modelo de datos / persistencia / tests que desaparecen
+- **`Model3D.download_url`**: **se conserva** (RF-8 intacto, decisión del usuario). Sin consumidor en la UI; eliminarlo obligaría a tocar los 8 adaptadores y decenas de tests → limpieza diferida a una iteración posterior (anotada como deuda conocida).
+- **`AppConfig.downloads_root`, `DEFAULT_DOWNLOADS_ROOT`, `model_download_dir()`**: eliminados (RF-25/RF-16). Un `config.json` heredado que aún lleve `downloads_root` debe seguir cargando: `AppConfig` es `BaseModel` sin `model_config` → Pydantic v2 **ignora campos extra por defecto**; la tarea de limpieza lo verifica con un test de arranque (si el `load_config()` real no lo ignora, se añade `model_config = ConfigDict(extra="ignore")` en esa misma tarea).
+- **`DownloadTask`**: eliminado con `core/download.py`.
+- **`DownloadError`**: eliminado solo si queda sin uso (verificado con grep en la tarea); su test (`test_errors.py::test_download_error`) se borra en consecuencia.
+- **Tests que desaparecen (recuento real verificado con `pytest --collect-only`, suite hoy = 498)**:
+
+| Grupo | Fichero | Tests | Detalle |
+|---|---|---|---|
+| Dedicados (se borran **enteros**) | `test_download_queue.py` | **12** | cola/worker/progreso/reintento (RF-14/15/18) |
+| | `test_downloads_view.py` | **11** | gestor (RF-15/30) |
+| | `test_download_paths.py` | **27** | rutas/sanitizado/sufijo (RF-16/17) |
+| | `test_partial_and_validation.py` | **16** | parcial + `trimesh` (RF-18/19/20) |
+| | `test_download_resolving.py` | **9** | resolución MMF/MakerWorld (RF-35/36) |
+| | `test_download_worker.py` | **12** | worker/cola en `qasync` (RF-14/28) |
+| | `test_download_wiring.py` | **6** | cableado tarjeta→cola (RF-14) |
+| | **Subtotal dedicados** | **93** | |
+| Compartidos (se **borran**) | `test_models.py` | 3 | `DownloadTask` (l.144, 157, 167) |
+| | `test_guest_adapters.py` | 7 | MMF `download()` (l.209, 230, 284, 329, 347, 369, 488) |
+| | `test_auth_adapters.py` | 6 | Thingiverse bearer + MakerWorld (l.269, 466, 507, 527, 555, 583) |
+| | `test_errors.py` | 1 | `test_download_error` (si `DownloadError` se elimina) |
+| | `test_explorer_view.py` | 1 | `test_download_button_emits_model_from_card` (l.136) |
+| | `test_vault_and_navigation.py` | 1 | `test_downloads_root_is_shown_and_changeable` (l.128) |
+| | `test_ui_wiring.py` | 1 | `test_choose_downloads_root_persists_config_and_updates_label` (l.282) |
+| | `test_config.py` | 3 | `…_default_downloads_root_is_descargas` (l.20), `…_downloads_root_is_configurable` (l.27), `…_substructure_platform_model_always_present` (l.35) |
+| | **Subtotal compartidos** | **23** | |
+| | **TOTAL borrado** | **116** | borrado aislado: 498 − 116 = 382; en el orden real (tras el zoom, ver §7): 506 − 116 + 1 = **391** |
+- **Tests que se REESCRIBEN sin cambiar el recuento**: `test_explorer_view.py` (tarjeta sin «Descargar»: l.55 y l.259 «below download»), `test_vault_and_navigation.py` (2 vistas: l.21 y l.51; revisar l.61 y l.142), `test_config.py` (roundtrip/JSON sin `downloads_root`: l.66-72, l.93-98), `test_adapters_base.py` (stub `download` l.50 y docstring l.75), `test_page_open_wiring.py` (test l.111 **sin** la aserción «Descargar» de l.136-137 + stub `download` l.77 y docstring l.113), `test_rf_coverage.py` (rango, mapa, suelos).
+- **Fixtures compartidos que NO se tocan**: los de búsqueda/página/miniaturas de `test_guest_adapters.py`, `test_auth_adapters.py` y `test_page_open_wiring.py` (los tests de download se borran **por test**, no el fichero) → RF-1/RF-43/RF-44 siguen cubiertos por los mismos fixtures; en `test_config.py` los tests de caché/límite/página (l.43, 51, 58, 75, 83) son independientes de `downloads_root`.
+- **Recuento esperado tras C8** (desglose exacto por tarea, verificado con `pytest --collect-only`: suite hoy = **498**): inicio **498** → T68 (cobertura, −4 tests de suelos derogados) = **494** → T69 (zoom, **+10** tests + **2** guardias C8) = **506** → T70 (borrado, **−116** + **1** test de `C8_BASELINE`) = **391** → T71 (código, **+1** test de regresión «ningún camino inicia descarga») = **392** → T72/T73 = **392**. **Orden verificado**: el zoom va ANTES del borrado — si se borrara primero, el recuento caería a 494−116+1 = **379 < 386** (suelo C3 intacto) y esa tarea no cerraría en verde.
+
+### 4. Algoritmo / lógica clave (zoom)
+- **Evento de apertura**: `ModelCard.thumbnail_label` pasa a ser clicable (`setCursor(PointingHandCursor)`, tooltip «Ampliar miniatura») → `mouseReleaseEvent` emite `thumbnail_zoom_requested(self.model)`; `ExplorerView` re-emite resolviendo `path = self._thumbnail_for(model)` (hoy ya devuelve `Path | None` desde la caché **sin red**, l.213-217) → `MainWindow._on_thumbnail_zoom(model, path)`:
+  1. `path is None` (marcador «Sin miniatura», RF-42) → **no se abre nada** y el Explorador sigue operativo (caso límite C8).
+  2. `path` no nulo → ventana **de instancia única**: si `_zoom_window is None` se crea; en cualquier caso `set_image(path)` + `show()/raise_()/activateWindow()` (mismo patrón que `_open_calculator`, l.209-220; sin `WA_DeleteOnClose` para poder reutilizarla).
+  3. **Cero peticiones de red**: solo se lee `ThumbnailCache.get` local (RF-34) y `fetch_thumbnail` **no** se invoca.
+- **Imagen inicial**: cargar el `QPixmap` del `Path` y encajarlo al mayor tamaño posible dentro del viewport **conservando la proporción** → factor inicial `k = 1.0` definido como «la imagen ya escalada al mayor tamaño que cabe»; si el pixmap es nulo (archivo ilegible) → se trata como `path is None` (no abrir).
+- **Zoom (RF-65)**: `wheelEvent` → `k ← clamp(k × 1.25` o `÷ 1.25`, `1.0, 8.0)` aplicado como `QGraphicsPixmapItem.setScale(k)`; el **punto del modelo bajo el cursor se conserva** (`mapToScene` antes/después + ajuste de los scrollbars) → zoom centrado en el cursor.
+- **Desplazamiento (RF-66)**: `mousePressEvent` guarda la posición y cambia a cursor de agarre; `mouseMoveEvent` con botón pulsado → `translate` por el delta (vía scrollbars del `QGraphicsView`); `mouseReleaseEvent` suelta.
+- **Cierre (RF-67)**: `keyPressEvent` con `Qt.Key.Key_Escape` → `close()`; botón **«✕ Cerrar»** en la ventana → `close()`; `closeEvent` solo oculta/reutiliza (la instancia sigue viva) y **no toca** la cuadrícula ni la paginación del Explorador.
+- **Borrado de descargas**: los handlers `_on_download_requested`/`_on_retry_requested`/`_choose_downloads_root`, la cola y sus conexiones se eliminan de forma atómica en la misma tarea en que desaparecen sus tests (verde controlado).
+
+### 5. Contrato de interfaz (UI)
+- `ModelCard`: **sin** `download_button` ni `download_requested`; **nueva** `thumbnail_zoom_requested = Signal(object)` (emite `Model3D`); `page_button`, `set_thumbnail`, `has_thumbnail` intactos.
+- `ExplorerView`: **sin** `download_requested`; **nueva** `thumbnail_zoom_requested` re-emitida en `set_page` (patrón de las conexiones l.186-187) con `(model, path|None)` resuelto por `_thumbnail_for`; `_cards`, `cards()`, `grid_layout()`, `set_page`, paginación, `_cache` intactos.
+- `MainWindow`: `view_names()` → **2** vistas; **sin** cola/handlers/selector; **nuevo** `_on_thumbnail_zoom(model, path)` + `_zoom_window`; `_open_calculator`/`_on_calculator_save` intactos.
+- `ZoomWindow` (API pública testeable offscreen): `set_image(path: Path) -> bool`, `zoom_factor() -> float`, `scale_by(mult: float)`, `image_label`/`view` (harness), `close()`/`keyPressEvent`; top-level sin modal (el Explorador sigue interactuable, RF-67).
+- `VaultView`: **sin** `choose_downloads_root_requested`, `downloads_root_label`, `choose_root_button`, `set_downloads_root`, `downloads_root`; credenciales y «probar conexión» intactos.
+- `AppConfig`: **sin** `downloads_root`; resto intacto. Idioma: UI y mensajes en español («Ampliar miniatura», «Cerrar»).
+
+### 6. Decisiones (con alternativa descartada)
+1. **Limpieza COMPLETA de código y tests de descargas** (ficheros, métodos `download*`, `DownloadTask`, `DownloadError`, `downloads_root`, selector) — descartada: **conservar el núcleo sin uso** (dejaría `core/download.py` y sus helpers como código huérfano fuera de spec, violando la constitución nº 2 y dejando `trimesh` «en uso» solo por costumbre); la única parte que **no** se borra es `Model3D.download_url` (RF-8, decisión del usuario).
+2. **Señal con `(model, path|None)` resuelta en `ExplorerView`** reutilizando `_thumbnail_for` — descartadas: **resolver en `MainWindow`** (duplicaría el acceso a la caché y pasaría la caché por dos sitios), **emitir solo `model_id`** (hay que rebuscar la tarjeta tras el clic) y **emitir el `Path` guardado en la tarjeta** (la tarjeta hoy no almacena el path, solo el pixmap, y obligaría a mantener estado duplicado).
+3. **Ventana top-level de instancia única en `MainWindow`** (patrón calculadora RF-47) — descartadas: **modal** (bloquearía el Explorador, contra RF-67), **4ª vista en la pila** (RF-30 = 2 vistas) y **una ventana nueva por clic** (acumularía ventanas).
+4. **`QGraphicsView` + `QGraphicsPixmapItem.setScale`** para la imagen — descartadas: **`QLabel` + `setPixmap(scaled)`** (recalcular y re-escalar el pixmap en cada evento de rueda: caro y pierde calidad) y **`QLabel.setScaledContents`** (deforma si no se calcula el aspecto a mano y no permite desplazar con arrastre).
+5. **Zoom centrado en el cursor** (conservar el punto bajo el ratón) — descartado: **centrar en el viewport** (desorienta al acercar sobre una zona concreta de la imagen).
+6. **Límites `k ∈ [1.0, 8.0]`** con `k = 1.0` = encaje inicial al mayor tamaño posible — descartadas: **sin límite** (puede llegar a pixeles irreconocibles y `setScale` enorme) y **permitir alejar por debajo del encaje inicial** (contradice «al mayor tamaño posible» como estado inicial de RF-64). *La spec no fija límites (duda anotada); este plan los fija.*
+7. **Marcador / pixmap nulo → no abrir la ventana** — descartadas: **abrir ventana vacía** (ventana sin contenido) y **mensaje de error** (ruido para una tarjeta sin miniatura, RF-42 ya lo explica).
+8. **Borrado en 2 pasos (borrar tests + código juntos por área)** en lugar de un solo commit gigante — descartado: un único paso con 116 tests fuera mezclar borrado y reescritura de tests compartidos en un mismo rojo difícil de diagnosticar (ver §7, orden).
+
+### 7. Estrategia de tests (tests primero) + orden de tareas
+**Impacto exacto en `tests/test_rf_coverage.py`:**
+- `test_spec_declares_exactly_rf_1_through_rf_63` (l.556-563) → aserción **`[f"RF-{n}" for n in range(1, 68) if n not in set(range(14, 21)) | {25, 35, 36}]`** (57 RF), con el node id/docstring actualizados; cierra **1 de los 2 fallos heredados**.
+- `test_every_rf_has_at_least_one_test_or_demo` (l.566) → hereda el mismo conjunto (57) → cierra el **2º fallo heredado**.
+- `RF_COVERAGE`: **−10 entradas** (RF-14…20, RF-25, RF-35, RF-36) con sus node ids; **+4 entradas nuevas RF-64…RF-67** con marcadores **`[PENDIENTE C8]`** hasta su tarea (patrón C3…C6); node ids **renombrados** de RF-12 (tarjeta sin botón), RF-30 (2 vistas) y RF-44 («below download» → «below thumbnail») en las mismas tareas en que se reescriben esos tests.
+- Guardias nuevas: **`C8_RANGE = range(64, 68)`**, **`test_no_c8_pending_markers_left`**, **`test_c8_rfs_have_real_tests_not_only_demos`** (patrón de las C3…C6) y **`C8_BASELINE`**.
+- **Recalibración de suelos (justificación numérica)**: hoy `386` (C3, literal), `C4_BASELINE = 421`, `C5_BASELINE = 437`, `C6_BASELINE = 464`, `C6A_BASELINE = 496` sobre una suite de 498. Con C8 el desglose exacto es **498 −4 suelos derogados +10 zoom +2 guardias C8 −116 borrados +1 suelo C8 +1 test de regresión = 392 < 421**, es decir, **los suelos C4/C5/C6/C6a no pueden sostenerse**: se **derogan** (comentario en constante: «derogado por C8: caída a 392 por baja de spec aprobada — borrado de 116 tests de descargas, no regresión») y se sustituyen por **`C8_BASELINE = 392`** (recuento medido en T70 = 391, recalibrado al cierre de T71/T72 = 392; siempre con el valor medido, nunca por encima). El suelo **C3 (386) se mantiene intacto** (392 ≥ 386 con margen 6) — y por eso el zoom se programa **antes** del borrado: con el orden inverso el recuento intermedio (379) rompería C3. Descartadas: **mantener los 4 suelos bajándolos al mismo número** (4 constantes redundantes con el mismo valor) y **no tocar suelos** (quedarían imposibles de cumplir y bloquearían la validación).
+
+**Tests nuevos (rojo → verde, fichero propuesto `tests/test_zoom_window.py` + cableado):**
+
+| Test (node id propuesto) | RF | Tarea |
+|---|---|---|
+| `test_clicking_a_thumbnail_with_a_cached_image_opens_the_zoom_window` | RF-64 | T-zoom |
+| `test_thumbnail_without_image_does_not_open_the_zoom_window` | RF-64 | T-zoom |
+| `test_zoom_uses_only_the_local_cache_without_new_network_calls` | RF-64/RF-34 | T-zoom |
+| `test_zoom_fits_the_image_at_the_largest_possible_size_keeping_aspect` | RF-64 | T-zoom |
+| `test_mouse_wheel_zooms_in_and_out_within_the_limits` | RF-65 | T-zoom |
+| `test_dragging_the_image_pans_it` | RF-66 | T-zoom |
+| `test_escape_closes_the_zoom_window_and_the_explorer_stays_usable` | RF-67 | T-zoom |
+| `test_close_button_closes_the_zoom_window` | RF-67 | T-zoom |
+| `test_opening_another_thumbnail_reuses_a_single_zoom_window` | RF-64 (instancia única) | T-zoom |
+| `test_clicking_a_thumbnail_does_not_emit_download_signals` *(regresión de la baja)* | RF-12 | T-zoom |
+| `test_no_c8_pending_markers_left` / `test_c8_rfs_have_real_tests_not_only_demos` / `test_suite_has_not_regressed_below_the_c8_baseline` | guardias | T-cobertura |
+
+**Orden de tareas (borrador para la fase 5, `tasks.md` NO se toca ahora) — REORDENADO respecto al borrador inicial tras verificar los recuentos: el zoom va antes del borrado** (con el orden inverso, tras el borrado quedarían 379 tests < suelo C3 386 y esa tarea no cerraría en verde):
+1. **T68 — cobertura y suelos**: enmendar `test_rf_coverage.py` (rango 57 → **cierra los 2 fallos heredados**, −10 entradas, +4 con `[PENDIENTE C8]`, `C8_RANGE = range(64, 68)`, derogan suelos C4/C5/C6/C6a; los node ids de RF-12/RF-30/RF-44 **quedan para T70** — renombrarlos aquí rompería `test_every_mapped_test_exists_in_the_suite` porque los tests viejos aún existen con su nombre actual) → la suite queda en **verde** (494 recogidos).
+2. **T69 — zoom tests primero**: 10 tests nuevos en rojo (tabla) → `ui/views/zoom.py` + cableado `ModelCard → ExplorerView → MainWindow` → verde; **sustituir los 4 `[PENDIENTE C8]`** por node ids reales y añadir las guardias `test_no_c8_pending_markers_left` + `test_c8_rfs_have_real_tests_not_only_demos` (nacen en verde: sin marcadores al cierre) → 506 recogidos.
+3. **T70 — borrado de tests de descargas**: 7 ficheros dedicados (93) + 23 compartidos = **116 fuera**, reescritura de los ~9 tests compartidos que cambian de significado + **node ids de RF-12/RF-30/RF-44 renombrados aquí** (misma tarea que reescribe esos tests) → verde controlado; **medir el recuento real (esperado 391)** y fijar `C8_BASELINE`.
+4. **T71 — limpieza de código (§2)**: `app.py`, `explorer.py`, `vault_view.py`, `config.py`, adaptadores, `models.py`, `core/download.py`, `views/downloads.py`, `errors.py`, **`requirements.txt` sin `trimesh`** + verificación del `config.json` heredado + **1 test de regresión** (ningún camino de la app inicia una descarga) → verde (392 recogidos).
+5. **T72 — validación final C8**: recorrido RF-64…67 y RF-3/12/28/30, intactos, 0 marcadores, `range` 57, `C8_BASELINE` confirmado, `PYTEST_EXIT=0`, `ruff check .`, AGENTS.md.
+6. **T73 — demo C8** (`/tmp/opencode/demo_c8.py`, offscreen): miniatura en caché → ventana con rueda/arrastre/Esc, marcador → sin ventana, **sin red**.
+
+### 8. Riesgos / limitaciones, fuera de alcance y dudas
+- **2 fallos heredados hoy** en `test_rf_coverage.py` (rango y cobertura) — patrón C4/C5/C6: se cierran en **T68**, no antes.
+- **Borrado grande (116 tests)**: riesgo de dejar imports/ fixtures huérfanos → mitigación: orden §7 (tests primero, borrado por área, verde en cada paso) y revisión de `test_adapters_base.py`/`test_page_open_wiring.py` (stubs con `download`).
+- **Suelos**: caída 498 → **391** (desglose en §7) **por cambio de spec aprobado, no por regresión** (documentar en la constante); el suelo C3 (386) es el único que sigue vivo → vigilarlo (margen 5).
+- **`config.json` heredado con `downloads_root`**: verificar el comportamiento de `load_config()` en T70 (Pydantic ignora extra por defecto; si no, `extra="ignore"` explícito) para no romper el arranque de usuarios existentes.
+- **Tests de rueda/arrastre offscreen**: `QWheelEvent`/`QMouseEvent` sintéticos (lección C6: eventos inducidos, sin ratón real); `QT_QPA_PLATFORM=offscreen` en toda la tarea.
+- **Artefactos con texto obsoleto FUERA de este alcance** (no se tocan en este plan): `specs/001-stl-hub/security.md` («ruta de descargas», «integridad de los modelos descargados»), `AGENTS.md` («descarga modelos… trimesh») y `docs/constitution.md` nº 3 («núcleo (adaptadores, red, descargas, bóveda)») → **proponer enmienda en una fase de cambio posterior** (nota al usuario al aprobar este plan).
+- **Fuera de alcance**: reintroducir cualquier descarga (botón, cola, gestor, guardado, validación); render 3D, recorte o descarga de la imagen ampliada; red, navegador o scraping; dependencias nuevas (zoom = PySide6/`QtWidgets.QGraphicsView` ya presente); tocar RF-12 más allá de su enmienda aprobada; RF-43…RF-63; C7 (candidato Creality, sin abrir).
+- **Dudas del plan (abiertas para tu aprobación)**:
+  1. **`trimesh` → [RESUELTO 2026-12-11 (C8): se retira de `requirements.txt`]** (decisión del usuario al aprobar este plan): con RF-19/RF-20 fuera, `trimesh` queda sin uso; **se retira en la implementación de C8 (T71: `requirements.txt` + test de requirements, misma tarea)**. Consecuencias: `tests/test_environment.py::test_requirements_contains_declared_stack` **quita `"trimesh"` de la tupla** (línea 59) en esa misma tarea — verificado con grep: es el **único** test que lo exige (`test_build_scripts.py`/`test_light_network.py` solo piden Nuitka/navegadores ausentes); los tests que lo importan (`test_download_worker.py`, `test_partial_and_validation.py`) desaparecen con T70 (borrado); la entrada de `RF_COVERAGE` con la demo de `trimesh` (T36) se elimina en T68 con RF-19. *Ojo: el docstring de ese test dice «stack fijo de la constitución (nº 1)» → si la constitución nº 1 lista `trimesh`, enmiendarla en una fase de cambio posterior (nota en §8, fuera de este alcance).*
+  2. **`download_url` (RF-8)**: conservado (decisión del usuario); anotar como deuda para eliminarlo en un C-posterior junto con `AGENTS.md`/security.md.
+  3. **Límites de zoom `1.0…8.0`** y factor 1.25 por muesca: propuestos aquí porque la spec los dejó sin fijar; si prefieres otros (p. ej. 0.5…10 o factor 1.1), se ajusta en esta misma fase de plan antes de aprobar.

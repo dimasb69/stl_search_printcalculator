@@ -5,8 +5,6 @@
 # Revalidación de búsqueda: payloads con la FORMA REAL medida de cada endpoint
 # (Printables GraphQL searchPrints2, MMF /api/search, Thingiverse /things/search).
 import asyncio
-from pathlib import Path
-from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -16,15 +14,13 @@ from stlhub.core.adapters.mymimifactory import MyMiniFactoryAdapter
 from stlhub.core.adapters.printables import PrintablesAdapter
 from stlhub.core.adapters.thangs import ThangsAdapter
 from stlhub.core.adapters.thingiverse import ThingiverseAdapter
-from stlhub.core.download import download_filename
 from stlhub.core.errors import (
     AuthRejectedError,
     AuthRequiredError,
-    DownloadError,
     NetworkError,
     PlatformError,
 )
-from stlhub.core.models import Credentials, Model3D, Page
+from stlhub.core.models import Credentials, Page
 
 # Thingiverse sale de aquí en T30 (RF-5/RF-37): exige token → test_auth_adapters.py
 GUEST_ADAPTERS = [PrintablesAdapter, MyMiniFactoryAdapter]
@@ -200,211 +196,10 @@ def test_mymimifactory_search_normalizes_to_model3d():
     assert m.platform == "MyMiniFactory"
     assert m.author == "potter"
     assert m.license is None  # /api/search no informa licencia
-    # T26 (RF-35): la descarga apunta al FICHERO (`obj_id`), no a la página
+    # T26 (RF-8): la descarga apunta al FICHERO (`obj_id`), no a la página
     assert m.download_url == "https://www.myminifactory.com/download/417712"
     assert m.download_count is None  # la fuente no informa descargas
     assert page.total == 500  # totalObjects
-
-
-def test_mymimifactory_download_request_targets_the_obj_id_endpoint(tmp_path):
-    """RF-35 (T26): la petición de descarga va a `/download/{obj_id}`.
-
-    Se comprueba sobre la petición REAL que emite el adaptador, y con
-    `obj_id` distinto del id del print para probar que NO se usa el id
-    del print (872041) ni la URL de página (`absolute_url`).
-    """
-    seen: list[httpx.Request] = []
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(MMF_STL_LOCATION, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-
-    dest = tmp_path / "vase.stl"
-    run(adapter.download(m, dest))
-
-    download_requests = [r for r in seen if "/download/" in r.url.path]
-    assert download_requests, "la descarga no apuntó a /download/{obj_id}"
-    assert download_requests[0].url.path == "/download/417712"
-    assert "872041" not in download_requests[0].url.path  # no es el id del print
-    assert dest.exists()
-
-
-def test_mymimifactory_download_url_without_extension_uses_formats():
-    """RF-17: la URL del fichero no trae extensión → el nombre sale de `formats`."""
-    adapter = make_adapter(MyMiniFactoryAdapter, MYMINIFACTORY_PAYLOAD)
-    (m,) = run(adapter.search("vase", 1)).items
-
-    assert Path(urlparse(m.download_url).path).suffix == ""  # sin extensión
-    assert m.formats == ["stl"]
-    assert download_filename(m) == "Spiral Vase.stl"
-
-
-# ---------- T27 (C3): descarga MMF con resolución del 302 a mano ----------
-
-MMF_STL_BYTES = b"solid spiral-vase\nendsolid spiral-vase\n"
-# Location real medido en vivo (T24): CDN con `.stl` y query de descarga
-MMF_STL_LOCATION = (
-    "https://dl4.myminifactory.com/object-assets/a1b2c3/threedfiles/"
-    "spiral-vase.stl?response-content-disposition=attachment%3B+filename%3Dvase.stl"
-)
-
-
-def mmf_chain_transport(
-    location: str | None,
-    seen: list[httpx.Request],
-    *,
-    download_error: Exception | None = None,
-    cdn_status: int = 206,
-    cdn_body: bytes = MMF_STL_BYTES,
-) -> httpx.MockTransport:
-    """Cadena medida en vivo (T24): `/api/search` → `/download/{obj_id}` → 302
-    con `Location` → GET del CDN → `206` (así responde al pedir con `Range`).
-
-    `location=None` simula un 302 sin cabecera; `download_error` hace fallar
-    la petición de resolución (p. ej. `httpx.ConnectError`).
-    """
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        path = request.url.path
-        if path.startswith("/download/"):
-            if download_error is not None:
-                raise download_error
-            headers = {"location": location} if location else {}
-            return httpx.Response(302, headers=headers)
-        if path == "/api/search":
-            return httpx.Response(200, json=MYMINIFACTORY_PAYLOAD)
-        return httpx.Response(
-            cdn_status,
-            content=cdn_body,
-            headers={"content-length": str(len(cdn_body))},
-        )
-
-    return httpx.MockTransport(handler)
-
-
-def test_mymimifactory_download_follows_302_and_writes_cdn_bytes(tmp_path):
-    """RF-35: cadena completa `/download/{obj_id}` → 302 → CDN 206 escribe el fichero.
-
-    El CDN contesta `206` (como midió T24 con `Range: bytes=0-63`) y la
-    descarga debe aceptarlo y avanzar la barra (RF-15).
-    """
-    seen: list[httpx.Request] = []
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(MMF_STL_LOCATION, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-    fractions: list[float] = []
-    dest = tmp_path / "vase.stl"
-
-    result = run(adapter.download(m, dest, on_progress=fractions.append))
-
-    assert result == dest
-    assert dest.read_bytes() == MMF_STL_BYTES  # bytes del CDN, jamás JSON/HTML
-    paths = [r.url.path for r in seen]
-    assert "/download/417712" in paths  # resolución en el endpoint de objeto
-    cdn_requests = [r for r in seen if r.url.host == "dl4.myminifactory.com"]
-    assert cdn_requests and cdn_requests[0].url.path.endswith(".stl")
-    # progreso informado durante la descarga (RF-15)
-    assert fractions, "el progreso debe informarse durante la descarga"
-    assert fractions[-1] == 1.0
-    assert all(0.0 <= f <= 1.0 for f in fractions)
-
-
-def test_mymimifactory_resolution_reads_the_302_location_by_hand():
-    """RF-35/T27: el 302 se sigue A MANO (`follow=False`) y se lee su `Location`.
-
-    Si `_send` siguiera la redirección automáticamente, la respuesta sería ya
-    la del CDN (sin cabecera `location`) y el resolver fallaría: por eso esta
-    aserción demuestra que la 302 queda en pie.
-    """
-    seen: list[httpx.Request] = []
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(MMF_STL_LOCATION, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-    seen.clear()
-
-    link = run(adapter._resolve_download_link(m))
-
-    assert link == MMF_STL_LOCATION
-    # solo la petición de resolución: el fichero aún NO se ha pedido
-    assert [r.url.path for r in seen] == ["/download/417712"]
-
-
-def test_mymimifactory_download_without_location_fails_in_spanish(tmp_path):
-    """RF-36: 302 sin `Location` → DownloadError en español, sin archivo ni CDN."""
-    seen: list[httpx.Request] = []
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(None, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-    dest = tmp_path / "vase.stl"
-
-    with pytest.raises(DownloadError) as excinfo:
-        run(adapter.download(m, dest))
-
-    message = excinfo.value.user_message
-    assert "no devolvió un enlace de descarga" in message
-    assert "MyMiniFactory" in message
-    assert not dest.exists()
-    assert list(tmp_path.iterdir()) == []  # ni siquiera un parcial
-    assert not any(r.url.host == "dl4.myminifactory.com" for r in seen)  # jamás el CDN
-
-
-def test_mymimifactory_download_rejects_obj_location_before_writing(tmp_path):
-    """RF-36: `Location` con `.obj` (medido en vivo en T24) → DownloadError, CDN intacto."""
-    seen: list[httpx.Request] = []
-    location = (
-        "https://dl4.myminifactory.com/object-assets/h/threedfiles/"
-        "pointy-vase.obj?response-content-disposition=attachment"
-    )
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(location, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-    dest = tmp_path / "vase.stl"
-
-    with pytest.raises(DownloadError) as excinfo:
-        run(adapter.download(m, dest))
-
-    message = excinfo.value.user_message
-    assert "formato no soportado" in message.lower()
-    assert ".obj" in message  # dice qué llegó de verdad
-    assert not dest.exists()
-    assert list(tmp_path.iterdir()) == []
-    assert not any(r.url.host == "dl4.myminifactory.com" for r in seen)  # nada escrito
-
-
-def test_mymimifactory_download_rejects_location_without_extension(tmp_path):
-    """RF-36: `Location` sin extensión → DownloadError en español, sin restos."""
-    seen: list[httpx.Request] = []
-    location = "https://dl4.myminifactory.com/object-assets/h/threedfiles/download"
-    adapter = MyMiniFactoryAdapter(transport=mmf_chain_transport(location, seen))
-    (m,) = run(adapter.search("vase", 1)).items
-    dest = tmp_path / "vase.stl"
-
-    with pytest.raises(DownloadError) as excinfo:
-        run(adapter.download(m, dest))
-
-    message = excinfo.value.user_message
-    assert "sin extensión descargable" in message.lower()
-    assert not dest.exists()
-    assert list(tmp_path.iterdir()) == []
-    assert not any(r.url.host == "dl4.myminifactory.com" for r in seen)
-
-
-def test_mymimifactory_resolution_network_failure_is_honest(tmp_path):
-    """RF-31/RF-32: sin red durante la resolución → NetworkError ES, sin restos."""
-    seen: list[httpx.Request] = []
-    adapter = MyMiniFactoryAdapter(
-        transport=mmf_chain_transport(
-            MMF_STL_LOCATION,
-            seen,
-            download_error=httpx.ConnectError(
-                "refused", request=httpx.Request("GET", "https://www.myminifactory.com")
-            ),
-        )
-    )
-    (m,) = run(adapter.search("vase", 1)).items
-    dest = tmp_path / "vase.stl"
-
-    with pytest.raises(NetworkError) as excinfo:
-        run(adapter.download(m, dest))
-
-    assert excinfo.value.user_message
-    assert not dest.exists()
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_search_pagination_fields():
@@ -483,28 +278,6 @@ def test_connect_error_raises_network_error(cls):
 
 
 # ---------- Descarga con respuesta simulada ----------
-
-
-def test_download_writes_bytes_to_dest(tmp_path):
-    """El adaptador descarga el archivo a la ruta indicada (sin sobreescribir rutas)."""
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith(".stl"):
-            return httpx.Response(200, content=b"solid benchy\nendsolid\n")
-        return httpx.Response(200, json={"items": []})
-
-    adapter = PrintablesAdapter(transport=httpx.MockTransport(handler))
-    model = Model3D(
-        id="printables:3161",
-        title="3D Benchy",
-        author="CreativeTools",
-        platform="Printables",
-        download_url="https://cdn.example/benchy.stl",
-        formats=["stl"],
-    )
-    dest = tmp_path / "benchy.stl"
-    result = run(adapter.download(model, dest))
-    assert result == dest
-    assert dest.read_bytes().startswith(b"solid")
 
 
 # ---------- Revalidación de búsqueda: endpoints reales medidos en vivo ----------

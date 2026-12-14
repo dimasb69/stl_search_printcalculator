@@ -3,7 +3,6 @@ import pytest
 
 from stlhub.core.errors import (
     AuthRequiredError,
-    DownloadError,
     NetworkError,
     PlatformError,
     RateLimitError,
@@ -40,13 +39,6 @@ def test_platform_and_auth_errors():
     assert "credenciales" in a.user_message
 
 
-def test_download_error():
-    """RF-32/RF-20: error de descarga con mensaje para el gestor."""
-    d = DownloadError("La descarga falló: malla corrupta.")
-    assert isinstance(d, StlHubError)
-    assert d.user_message
-
-
 def test_controlled_degradation_pattern():
     """RF-32: capturar StlHubError evita el cierre inesperado (degradación)."""
 
@@ -69,7 +61,7 @@ def test_error_with_optional_detail():
 
 def test_user_message_is_spanish_not_empty():
     """RF-32: mensajes claros, en español (constitución nº 6) y no vacíos."""
-    for cls in (NetworkError, RateLimitError, PlatformError, DownloadError):
+    for cls in (NetworkError, RateLimitError, PlatformError):
         err = cls("Mensaje de error en español.")
         assert err.user_message.strip()
         assert err.user_message == "Mensaje de error en español."

@@ -51,12 +51,4 @@ class Credentials(BaseModel):
     password: str | None = None
 
 
-class DownloadTask(BaseModel):
-    """Tarea de cola de descargas (RF-14, RF-15, RF-18, RF-20)."""
 
-    id: str = Field(min_length=1)
-    model: Model3D
-    status: Literal["queued", "running", "done", "failed"]
-    progress: float = Field(ge=0.0, le=1.0)
-    path: str | None = None
-    error: str | None = None

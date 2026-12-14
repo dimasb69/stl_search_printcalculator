@@ -39,7 +39,6 @@ ruff==0.17.5
 SecretStorage==3.5.0
 shiboken6==6.12.0
 tenacity==9.2.1
-trimesh==5.2.1
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 yarl==1.25.1

@@ -39,10 +39,6 @@ class AuthRejectedError(PlatformError):
     """Credenciales inválidas o caducadas (401/403) → RF-24: error y re-ingreso."""
 
 
-class DownloadError(StlHubError):
-    """Fallo de descarga o validación de malla (RF-18, RF-20)."""
-
-
 class ConfigError(StlHubError):
     """Ajustes ilegibles o inválidos (RF-25, RF-32)."""
 

@@ -1,7 +1,6 @@
 # tests/test_adapters_base.py — T5 (M2): BaseRepositoryAdapter + modos
 # RF-1 (tres modos), RF-2 (capacidad declarada), RF-3 (autenticado),
 # RF-4 (invitado), RF-5 (auto-omisión + notificación).
-from pathlib import Path
 
 import pytest
 
@@ -12,7 +11,7 @@ from stlhub.core.adapters.base import (
     select_mode,
     skip_message,
 )
-from stlhub.core.models import Credentials, Model3D, Page, PlatformCapability
+from stlhub.core.models import Credentials, Page, PlatformCapability
 
 GUEST_CAP = PlatformCapability(
     platform="Printables",
@@ -47,9 +46,6 @@ class FakeAdapter(BaseRepositoryAdapter):
     async def search(self, query: str, page: int) -> Page:
         return Page(items=[], page=page, page_size=24, total=0, has_next=False)
 
-    async def download(self, model: Model3D, dest: Path) -> Path:
-        return dest
-
 
 def creds(**kwargs) -> Credentials:
     return Credentials(platform=kwargs.pop("platform", "X"), **kwargs)
@@ -72,7 +68,7 @@ def test_mode_always_one_of_three():
 
 
 def test_base_adapter_is_abstract():
-    """RF-1: BaseRepositoryAdapter no se instancia sin implementar search/download."""
+    """RF-1: BaseRepositoryAdapter no se instancia sin implementar search."""
     with pytest.raises(TypeError):
         BaseRepositoryAdapter()  # type: ignore[abstract]
 

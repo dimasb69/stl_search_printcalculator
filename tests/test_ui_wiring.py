@@ -1,7 +1,6 @@
 # tests/test_ui_wiring.py — T22 (M9): cableado UI↔núcleo.
 # RF-6/RF-11: barra de búsqueda → `parallel_search` → cuadrícula + resumen.
 # RF-5/RF-7: avisos de auto-omisión/fallo en la barra de estado de la ventana.
-# RF-25: «Cambiar…» → `QFileDialog` + `save_config` (la raíz persiste).
 # RF-23/RF-24: probar/guardar credenciales → `test_connection` con estado.
 # RF-26: sin llavero del SO se pide la contraseña maestra.
 import asyncio
@@ -13,7 +12,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from stlhub.core.adapters.base import BaseRepositoryAdapter
-from stlhub.core.config import AppConfig
 from stlhub.core.errors import AuthRejectedError, NetworkError
 from stlhub.core.models import Credentials, Model3D, Page, PlatformCapability
 from stlhub.core.vault import VaultSession
@@ -274,46 +272,6 @@ def test_pagination_requests_the_next_page(tmp_path):
     finish(loop, scenario())
     assert [call[:2] for call in SEARCH_CALLS] == [("castillo", 1), ("castillo", 2)]
     assert window.explorer_view.page_label.text() == "Página 2"
-
-
-# ---------- RF-25: carpeta de descargas ----------
-
-
-def test_choose_downloads_root_persists_config_and_updates_label(
-    tmp_path, monkeypatch
-):
-    chosen = str(tmp_path / "nueva-carpeta")
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getExistingDirectory", lambda *a, **k: chosen
-    )
-    monkeypatch.setattr(app_module, "load_config", lambda: AppConfig())
-    saved: dict[str, Path] = {}
-    monkeypatch.setattr(
-        app_module, "save_config", lambda cfg: saved.update(root=cfg.downloads_root)
-    )
-    window = make_window(tmp_path)
-
-    window.vault_view.choose_root_button.click()
-
-    assert saved["root"] == Path(chosen)
-    assert window.vault_view.downloads_root() == chosen
-    assert chosen in window.vault_view.downloads_root_label.text()
-    assert "Carpeta de descargas" in window.vault_view.status_label.text()
-
-
-def test_cancelled_folder_dialog_changes_nothing(tmp_path, monkeypatch):
-    window = make_window(tmp_path)
-    before = window.vault_view.downloads_root()
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getExistingDirectory", lambda *a, **k: ""
-    )
-
-    def _unexpected(*_args, **_kwargs):
-        pytest.fail("no debería guardarse nada al cancelar el diálogo")
-
-    monkeypatch.setattr(app_module, "save_config", _unexpected)
-    window.vault_view.choose_root_button.click()
-    assert window.vault_view.downloads_root() == before
 
 
 # ---------- RF-23/RF-24: probar conexión ----------

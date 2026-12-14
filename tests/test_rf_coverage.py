@@ -18,6 +18,11 @@ SPEC = ROOT / "specs" / "001-stl-hub" / "spec.md"
 # de parametrización; se acepta cualquier variante `[...]`). `demos`: demos
 # manuales/offscreen registradas en MEMORY.md (constitución nº 4) cuando la UI
 # o el build no son automatizables de forma fiable.
+# Armado por concatenación: un grep literal de este fichero NO debe confundir
+# el código del test con un marcador real dentro de RF_COVERAGE.
+PENDING_C8_MARKER = "[PENDIENTE " + "C8]"
+
+
 RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     # --- M1/M2: adaptadores y modos ---
     "RF-1": {
@@ -111,7 +116,7 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     "RF-12": {
         "tests": [
             "test_explorer_view.py::test_grid_shows_one_card_per_result_in_order",
-            "test_explorer_view.py::test_card_shows_title_author_platform_and_download_button",
+            "test_explorer_view.py::test_card_shows_title_author_platform_without_download_controls",
             "test_explorer_view.py::test_clicking_next_requests_next_page",
         ],
         "demos": ["demo offscreen T17: cuadrícula de 4 columnas con paginación y miniaturas"],
@@ -121,67 +126,6 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
             "test_thumbnails.py::test_default_cache_directory_is_platformdirs_cache_dir",
             "test_thumbnails.py::test_cache_stays_within_configured_size_limit",
             "test_thumbnails.py::test_fetch_downloads_once_then_serves_from_cache",
-        ],
-        "demos": [],
-    },
-    # --- M4: descargas ---
-    "RF-14": {
-        "tests": [
-            "test_download_queue.py::test_default_concurrency_is_three",
-            "test_download_queue.py::test_never_runs_more_than_three_simultaneously",
-            "test_download_queue.py::test_waiting_tasks_stay_queued_until_a_slot_frees",
-        ],
-        "demos": [],
-    },
-    "RF-15": {
-        "tests": [
-            "test_downloads_view.py::test_shows_one_row_with_progress_bar_per_task",
-            "test_downloads_view.py::test_progress_bar_reflects_each_download_progress",
-        ],
-        "demos": ["demo offscreen T18: barras de progreso en el gestor de descargas"],
-    },
-    "RF-16": {
-        "tests": [
-            "test_download_paths.py::test_full_path_structure",
-            "test_download_paths.py::test_substructure_always_present",
-            "test_download_paths.py::test_sanitizes_forbidden_characters",
-            "test_download_paths.py::test_no_overwrite_adds_unique_suffix",
-            "test_config.py::test_default_downloads_root_is_descargas",
-        ],
-        "demos": [],
-    },
-    "RF-17": {
-        "tests": [
-            "test_download_paths.py::test_allowed_extensions_declared",
-            "test_download_paths.py::test_check_extension_accepts_allowed",
-            "test_download_paths.py::test_check_extension_rejects_others",
-            "test_download_paths.py::test_prepare_download_path_rejects_disallowed_extension",
-            "test_guest_adapters.py::test_mymimifactory_download_url_without_extension_uses_formats",
-        ],
-        "demos": [],
-    },
-    "RF-18": {
-        "tests": [
-            "test_partial_and_validation.py::test_interrupted_download_discards_partial",
-            "test_partial_and_validation.py::test_cancellation_discards_partial",
-            "test_partial_and_validation.py::test_retry_after_interruption_succeeds",
-        ],
-        "demos": [],
-    },
-    "RF-19": {
-        "tests": [
-            "test_partial_and_validation.py::test_valid_stl_passes_validation",
-            "test_partial_and_validation.py::test_validate_mesh_file_accepts_valid_stl",
-            "test_partial_and_validation.py::test_zip_with_valid_meshes_passes",
-        ],
-        "demos": [],
-    },
-    "RF-20": {
-        "tests": [
-            "test_partial_and_validation.py::test_corrupt_stl_marks_failure_and_is_deleted",
-            "test_partial_and_validation.py::test_corrupt_download_can_be_retried",
-            "test_partial_and_validation.py::test_zip_with_one_corrupt_mesh_fails_and_is_deleted",
-            "test_download_wiring.py::test_makerworld_gate_403_shows_failed_row_and_retry_works",
         ],
         "demos": [],
     },
@@ -220,13 +164,6 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
         ],
         "demos": [],
     },
-    "RF-25": {
-        "tests": [
-            "test_config.py::test_downloads_root_is_configurable",
-            "test_vault_and_navigation.py::test_downloads_root_is_shown_and_changeable",
-        ],
-        "demos": [],
-    },
     "RF-26": {
         "tests": [
             "test_keyring_and_connection.py::test_unlock_prefers_keyring_secret",
@@ -258,10 +195,10 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     },
     "RF-30": {
         "tests": [
-            "test_vault_and_navigation.py::test_main_window_offers_exactly_the_three_spec_views",
+            "test_vault_and_navigation.py::test_main_window_offers_exactly_the_two_spec_views",
             "test_vault_and_navigation.py::test_clicking_nav_buttons_navigates",
         ],
-        "demos": ["demo offscreen T18: navegación Explorador/Descargas/Bóveda"],
+        "demos": ["demo offscreen T18: navegación Explorador/Bóveda (C8)"],
     },
     # --- M2/M7: errores, degradación y verificación final ---
     "RF-31": {
@@ -297,38 +234,10 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
         "demos": ["grep de requirements.txt sin navegadores (Hecho cuando de T20)"],
     },
     # --- C3: MMF (T27) y MakerWorld (T28/T29) cubiertos; RF-37…39 pendientes ---
-    "RF-35": {
-        "tests": [
-            "test_download_resolving.py::test_page_url_is_resolved_before_downloading",
-            "test_download_resolving.py::test_direct_file_url_skips_the_resolver",
-            "test_guest_adapters.py::test_mymimifactory_download_request_targets_the_obj_id_endpoint",
-            "test_guest_adapters.py::test_mymimifactory_download_follows_302_and_writes_cdn_bytes",
-            "test_guest_adapters.py::test_mymimifactory_resolution_reads_the_302_location_by_hand",
-            "test_auth_adapters.py::test_makerworld_download_resolves_endpoint_and_writes_file",
-            "test_download_worker.py::test_mmf_end_to_end_worker_delivers_validated_mesh",
-        ],
-        "demos": ["demo en vivo T36: MMF 302→CDN → trimesh 17326 caras (Benchy 84304)"],
-    },
-    "RF-36": {
-        "tests": [
-            "test_download_resolving.py::test_disallowed_extension_fails_honestly_in_spanish",
-            "test_download_resolving.py::test_empty_link_fails_honestly_in_spanish",
-            "test_guest_adapters.py::test_mymimifactory_download_without_location_fails_in_spanish",
-            "test_guest_adapters.py::test_mymimifactory_download_rejects_obj_location_before_writing",
-            "test_guest_adapters.py::test_mymimifactory_download_rejects_location_without_extension",
-            "test_auth_adapters.py::test_makerworld_download_without_url_in_body_fails_honestly",
-            "test_auth_adapters.py::test_makerworld_download_endpoint_error_fails_honestly",
-            "test_auth_adapters.py::test_makerworld_download_gate_403_explains_login_in_spanish",
-            "test_auth_adapters.py::test_makerworld_cdn_denied_or_expired_fails_as_download_error",
-            "test_download_wiring.py::test_makerworld_gate_403_shows_failed_row_and_retry_works",
-        ],
-        "demos": ["demo en vivo T36: gate 403 MW en español, sin archivo ni restos"],
-    },
     "RF-37": {
         "tests": [
             "test_auth_adapters.py::test_thingiverse_auto_omission_sends_no_http_request",
             "test_auth_adapters.py::test_thingiverse_search_sends_bearer_token_header",
-            "test_auth_adapters.py::test_thingiverse_download_sends_bearer_token_header",
         ],
         "demos": [
             "demo en vivo T36: auto-omisión sin token + 401 NO_TOKEN_PROVIDED "
@@ -394,7 +303,7 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
     },
     "RF-44": {
         "tests": [
-            "test_explorer_view.py::test_card_with_page_url_shows_link_button_below_download",
+            "test_explorer_view.py::test_card_with_page_url_shows_link_button_below_the_thumbnail",
             "test_explorer_view.py::test_card_without_page_url_has_no_link_button",
         ],
         "demos": ["demo C5 (T52): icono «🔗 Abrir página» visible/oculto por tarjeta"],
@@ -523,6 +432,36 @@ RF_COVERAGE: dict[str, dict[str, list[str]]] = {
             "demo C6a (T67): importes USD con `$` + código; al cambiar moneda solo cambia el código"
         ],
     },
+    # --- C8: baja del flujo de descargas + zoom de miniaturas (M16) ---
+    "RF-64": {
+        "tests": [
+            "test_zoom_window.py::test_clicking_a_thumbnail_with_a_cached_image_opens_the_zoom_window",
+            "test_zoom_window.py::test_thumbnail_without_image_does_not_open_the_zoom_window",
+            "test_zoom_window.py::test_zoom_fits_the_image_at_the_largest_possible_size_keeping_aspect",
+            "test_zoom_window.py::test_opening_another_thumbnail_reuses_a_single_zoom_window",
+            "test_zoom_window.py::test_clicking_a_thumbnail_does_not_change_the_grid_or_pagination",
+        ],
+        "demos": [],
+    },
+    "RF-65": {
+        "tests": [
+            "test_zoom_window.py::test_mouse_wheel_zooms_in_and_out_within_the_limits",
+        ],
+        "demos": [],
+    },
+    "RF-66": {
+        "tests": [
+            "test_zoom_window.py::test_dragging_the_image_pans_it",
+        ],
+        "demos": [],
+    },
+    "RF-67": {
+        "tests": [
+            "test_zoom_window.py::test_escape_closes_the_zoom_window_and_the_explorer_stays_usable",
+            "test_zoom_window.py::test_close_button_closes_the_zoom_window",
+        ],
+        "demos": [],
+    },
 }
 
 
@@ -553,14 +492,18 @@ def collected_node_ids() -> set[str]:
     return nodes
 
 
-def test_spec_declares_exactly_rf_1_through_rf_63():
-    """La spec sigue declarando los 63 RF en orden (base del recorrido).
+def test_spec_declares_exactly_rf_1_through_rf_67_minus_the_c8_gaps():
+    """La spec declara los 57 RF vigentes tras el cambio C8 (base del recorrido).
 
-    RF-43…RF-46 llegaron con el cambio C5 (spec aprobada 2026-12-05) y
-    RF-47…RF-63 con el cambio C6 (spec aprobada 2026-12-07, hito M14); desde
-    T50/T59 sus entradas en `RF_COVERAGE` apuntan a tests REALES.
+    El cambio C8 (spec aprobada 2026-12-11) **borró 10 RF sin renumerar**:
+    RF-14…RF-20 (cola/gestor/rutas/validación de descargas), RF-25 (ruta de
+    descargas en la Bóveda) y RF-35/RF-36 (resolución de fichero MMF/MakerWorld).
+    RF-64…RF-67 (zoom de miniaturas) entran como RF nuevos vigentes.
     """
-    assert spec_rf_ids() == [f"RF-{n}" for n in range(1, 64)]
+    gaps = set(range(14, 21)) | {25, 35, 36}
+    assert spec_rf_ids() == [
+        f"RF-{n}" for n in range(1, 68) if n not in gaps
+    ]
 
 
 def test_every_rf_has_at_least_one_test_or_demo():
@@ -601,7 +544,9 @@ def test_ruff_check_reports_no_errors():
 
 # ---------- T35 (C3): validación final — criterios codificados como test ----------
 
-C3_RANGE = range(35, 40)
+# RF-35 y RF-36 fueron eliminadas de la spec por el cambio C8 (2026-12-11,
+# baja del flujo de descargas) → el guardia del C3 cubre ahora RF-37…RF-39.
+C3_RANGE = range(37, 40)
 # Armado por concatenación: un grep literal de este fichero NO debe confundir
 # el código del test con un marcador real dentro de RF_COVERAGE.
 PENDING_C3_MARKER = "[PENDIENTE " + "C3]"
@@ -619,7 +564,7 @@ def test_no_c3_pending_markers_left():
 
 
 def test_c3_rfs_have_real_tests_not_only_demos():
-    """Hecho cuando de T35: RF-35…RF-39 cada uno con test REAL identificado."""
+    """Hecho cuando de T35: RF-37…RF-39 cada uno con test REAL identificado."""
     without = [f"RF-{n}" for n in C3_RANGE if not RF_COVERAGE[f"RF-{n}"]["tests"]]
     assert not without, f"RF del C3 sin tests reales: {without}"
 
@@ -635,7 +580,8 @@ C4_RANGE = range(40, 43)
 # Armado por concatenación: un grep literal de este fichero NO debe confundir
 # el código del test con un marcador real dentro de RF_COVERAGE.
 PENDING_C4_MARKER = "[PENDIENTE " + "C4]"
-C4_BASELINE = 421  # suite al cerrar T42 (C4): 421 tests antes de las guardias
+# C4_BASELINE DEROGADO por C8 (2026-12-11): la caída a 392 tests es la baja
+# de spec aprobada (borrado de 116 tests de descargas), no una regresión.
 
 
 def test_no_c4_pending_markers_left():
@@ -655,18 +601,13 @@ def test_c4_rfs_have_real_tests_not_only_demos():
     assert not without, f"RF del C4 sin tests reales: {without}"
 
 
-def test_suite_has_not_regressed_below_the_c4_baseline():
-    """T43: sin regresiones sobre la línea base de 421 tests (plan C4)."""
-    assert len(collected_node_ids()) >= C4_BASELINE
-
-
 # ---------- T50 (C5): cobertura RF-43…RF-46 — criterios codificados como test ----------
 
 C5_RANGE = range(43, 47)
 # Armado por concatenación: un grep literal de este fichero NO debe confundir
 # el código del test con un marcador real dentro de RF_COVERAGE.
 PENDING_C5_MARKER = "[PENDIENTE " + "C5]"
-C5_BASELINE = 437  # suite al cerrar T44 (C4): 437 tests antes del hito C5
+# C5_BASELINE DEROGADO por C8 (2026-12-11): ver comentario de C4_BASELINE.
 
 
 def test_no_c5_pending_markers_left():
@@ -686,18 +627,13 @@ def test_c5_rfs_have_real_tests_not_only_demos():
     assert not without, f"RF del C5 sin tests reales: {without}"
 
 
-def test_suite_has_not_regressed_below_the_c5_baseline():
-    """T50: sin regresiones sobre la línea base de 437 tests (plan C5)."""
-    assert len(collected_node_ids()) >= C5_BASELINE
-
-
 # ---------- T59 (C6): cobertura RF-47…RF-63 — criterios codificados como test ----------
 
 C6_RANGE = range(47, 64)
 # Armado por concatenación: un grep literal de este fichero NO debe confundir
 # el código del test con un marcador real dentro de RF_COVERAGE.
 PENDING_C6_MARKER = "[PENDIENTE " + "C6]"
-C6_BASELINE = 464  # suite al cerrar T53 (C5): 464 tests (462 + 2 heredados C6)
+# C6_BASELINE DEROGADO por C8 (2026-12-11): ver comentario de C4_BASELINE.
 
 
 def test_no_c6_pending_markers_left():
@@ -717,16 +653,41 @@ def test_c6_rfs_have_real_tests_not_only_demos():
     assert not without, f"RF del C6 sin tests reales: {without}"
 
 
-def test_suite_has_not_regressed_below_the_c6_baseline():
-    """T59: sin regresiones sobre la línea base de 464 tests (plan C6)."""
-    assert len(collected_node_ids()) >= C6_BASELINE
-
-
 # ---------- T65 (C6a): suelo y cobertura de la enmienda C6a ----------
 
-C6A_BASELINE = 496  # suite al cerrar C6 (T62): 496 tests, verificada 2026-12-08
+# C6A_BASELINE DEROGADO por C8 (2026-12-11): ver comentario de C4_BASELINE.
+# El suelo que SÍ se mantiene es el de C3 (386), intacto en su sección.
 
 
-def test_suite_has_not_regressed_below_the_c6a_baseline():
-    """T65: sin regresiones sobre la línea base de 496 tests (plan C6a)."""
-    assert len(collected_node_ids()) >= C6A_BASELINE
+# ---------- T68 (C8): cobertura de la baja de descargas + zoom ----------
+
+C8_RANGE = range(64, 68)  # RF-64…RF-67 (zoom): tests en T69
+
+
+def test_no_c8_pending_markers_left():
+    """T69: NINGÚN marcador de C8 pendiente en RF_COVERAGE (nace en verde)."""
+    pending = [
+        f"{rf} → {entry}"
+        for rf, coverage in RF_COVERAGE.items()
+        for entry in [*coverage["tests"], *coverage["demos"]]
+        if PENDING_C8_MARKER in entry
+    ]
+    assert not pending, f"Marcadores de C8 sin cerrar: {pending}"
+
+
+def test_c8_rfs_have_real_tests_not_only_demos():
+    """T69: RF-64…RF-67 cada uno con test REAL identificado (nace en verde)."""
+    without = [f"RF-{n}" for n in C8_RANGE if not RF_COVERAGE[f"RF-{n}"]["tests"]]
+    assert not without, f"RF del C8 sin tests reales: {without}"
+
+
+# Recuento medido en T70: 506 − 120 tests de descargas borrados (93 en 7
+# ficheros dedicados + 27 en 26 funciones compartidas; la de CDN MW estaba
+# parametrizada ×2) + 1 suelo propio = 387. Caída autorizada por la baja C8:
+# tests eliminados por spec aprobada, no regresión. Suelo C3 (386) intacto.
+C8_BASELINE = 387
+
+
+def test_suite_has_not_regressed_below_the_c8_baseline():
+    """T70: sin regresiones sobre la línea base de 387 tests (plan C8)."""
+    assert len(collected_node_ids()) >= C8_BASELINE

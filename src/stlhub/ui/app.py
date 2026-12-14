@@ -1,9 +1,9 @@
 # src/stlhub/ui/app.py — arranque de STL-Hub Unified (spec 001, T16)
-# RF-28: el bucle asyncio se integra en el de Qt con qasync → la red y las
-#        descargas corren sin bloquear el hilo de la interfaz.
+# RF-28: el bucle asyncio se integra en el de Qt con qasync → la red corre
+#        sin bloquear el hilo de la interfaz.
 # RF-29: tema nativo del SO (claro/oscuro y controles nativos): NO se fuerza
 #        estilo ni paleta propios.
-# Ventana: 3 vistas navegables (Explorador, Descargas, Bóveda/Config, RF-30).
+# Ventana: 2 vistas navegables (Explorador, Bóveda/Config, RF-30).
 # T22 (M9): la ventana CABLEA la UI con el núcleo — búsqueda → `parallel_search`,
 #        bóveda → `test_connection`/vault, configuración → `save_config`.
 from __future__ import annotations
@@ -12,7 +12,6 @@ import asyncio
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from uuid import uuid4
 
 import httpx
 import qasync
@@ -20,7 +19,6 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
-    QFileDialog,
     QInputDialog,
     QLineEdit,
     QMainWindow,
@@ -33,9 +31,8 @@ from PySide6.QtWidgets import (
 from stlhub.core.adapters import ADAPTER_CLASSES
 from stlhub.core.adapters.base import BaseRepositoryAdapter
 from stlhub.core.config import AppConfig, load_config, save_config
-from stlhub.core.download import DownloadQueue, build_download_worker
 from stlhub.core.errors import StlHubError, VaultError, to_user_message
-from stlhub.core.models import Credentials, DownloadTask, Model3D, Page
+from stlhub.core.models import Credentials, Model3D, Page
 from stlhub.core.printing_cost import PrintCostInputs
 from stlhub.core.search import (
     SearchOutcome,
@@ -47,16 +44,15 @@ from stlhub.core.thumbnails import ThumbnailCache, fetch_thumbnail
 from stlhub.core.vault import VaultSession, test_connection
 from stlhub.ui.bridge import Bridge
 from stlhub.ui.views.calculator import CalculatorWindow
-from stlhub.ui.views.downloads import DownloadsView
 from stlhub.ui.views.explorer import ExplorerView
 from stlhub.ui.views.vault_view import VaultView
+from stlhub.ui.views.zoom import ZoomWindow
 
 APP_NAME = "STL-Hub Unified"
 ORG_NAME = "STL-Hub"
 
 VIEW_LABELS = {
     "explorer": "Explorador",
-    "downloads": "Descargas",
     "vault": "Bóveda / Configuración",
 }
 
@@ -90,13 +86,13 @@ def setup_loop(app: QApplication) -> qasync.QEventLoop:
 
 
 class MainWindow(QMainWindow):
-    """RF-30: tres vistas navegables — Explorador, Descargas, Bóveda/Config.
+    """RF-30: dos vistas navegables — Explorador, Bóveda/Config.
 
     T22: es quien CABLEA la UI con el núcleo (señales de las vistas →
     corutinas en `Bridge` → actualización de la UI al volver, sin bloquear).
     """
 
-    VIEW_NAMES = ("explorer", "downloads", "vault")
+    VIEW_NAMES = ("explorer", "vault")
 
     def __init__(
         self,
@@ -134,12 +130,10 @@ class MainWindow(QMainWindow):
         # UNA descarga (RF-41/T40), jamás dos peticiones en vuelo.
 
         self.explorer_view = ExplorerView(cache=cache)
-        self.downloads_view = DownloadsView()
         self.vault_view = VaultView()
 
         self._views = {
             "explorer": self.explorer_view,
-            "downloads": self.downloads_view,
             "vault": self.vault_view,
         }
         self._stack = QStackedWidget()
@@ -151,25 +145,10 @@ class MainWindow(QMainWindow):
         self.explorer_view.page_requested.connect(self._on_page_requested)
         # RF-45 (C5): el icono de la tarjeta llega aquí; la ventana decide.
         self.explorer_view.page_open_requested.connect(self._on_page_open_requested)
-        self.vault_view.choose_downloads_root_requested.connect(
-            self._choose_downloads_root
-        )
+        # C8 (RF-64): la miniatura pulsada llega aquí; la ventana decide.
+        self.explorer_view.thumbnail_zoom_requested.connect(self._on_thumbnail_zoom)
         self.vault_view.test_connection_requested.connect(self._on_test_connection)
         self.vault_view.save_requested.connect(self._on_save_credentials)
-
-        # --- cola real de descargas (T23, M10) ---
-        # Una sola cola para toda la ventana → RF-14 (máx. 3 simultáneas).
-        self._download_tasks: dict[str, DownloadTask] = {}
-        self.download_queue = DownloadQueue(on_progress=self._on_download_progress)
-        self.explorer_view.download_requested.connect(self._on_download_requested)
-        self.downloads_view.retry_requested.connect(self._on_retry_requested)
-
-        # Raíz de descargas actual (RF-25); ajustes ilegibles → aviso, sin crashe.
-        try:
-            self.vault_view.set_downloads_root(load_config().downloads_root)
-        except StlHubError as exc:
-            self.vault_view.set_downloads_root(AppConfig().downloads_root)
-            self.vault_view.set_status(to_user_message(exc))
 
         self._nav_buttons = {
             name: QPushButton(VIEW_LABELS[name]) for name in self.VIEW_NAMES
@@ -183,6 +162,8 @@ class MainWindow(QMainWindow):
         self.calculator_button = QPushButton("Calculadora")
         self.calculator_button.clicked.connect(self._open_calculator)
         self._calculator_window: CalculatorWindow | None = None
+        # C8 (RF-64): ventana de zoom de miniaturas, instancia única.
+        self._zoom_window: ZoomWindow | None = None
         nav.addWidget(self.calculator_button)
         nav_host = QWidget()
         nav_host.setLayout(nav)
@@ -232,6 +213,26 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(
                 f"No se pudieron guardar los ajustes: {exc}", 8000
             )
+
+    # ---------- C8 (RF-64…RF-67): ventana de zoom de miniaturas ----------
+
+    def _on_thumbnail_zoom(self, payload: tuple[Model3D, Path | None]) -> None:
+        """Amplía la miniatura pulsada en una ventana aparte (RF-64).
+
+        Una sola instancia (patrón `_open_calculator`): reutiliza la ventana
+        existente y solo cambia la imagen. Sin imagen en caché no se abre
+        nada (RF-64) y jamás hay red: solo el pixmap ya servido por la caché
+        local (RF-13/RF-34). El Explorador y la cuadrícula quedan intactos.
+        """
+        _model, path = payload
+        if path is None:
+            return
+        if self._zoom_window is None:
+            self._zoom_window = ZoomWindow()
+        if self._zoom_window.set_image(path):
+            self._zoom_window.show()
+            self._zoom_window.raise_()
+            self._zoom_window.activateWindow()
 
     # ---------- RF-6/RF-11: búsqueda → motor → cuadrícula ----------
 
@@ -357,26 +358,6 @@ class MainWindow(QMainWindow):
                 stored[cls.platform_name] = credentials
         return stored
 
-    # ---------- RF-25: carpeta de descargas ----------
-
-    def _choose_downloads_root(self) -> None:
-        """«Cambiar…» → diálogo de carpetas → persiste la raíz en los ajustes."""
-        current = self.vault_view.downloads_root() or str(Path.home())
-        chosen = QFileDialog.getExistingDirectory(
-            self, "Elegir carpeta de descargas", current
-        )
-        if not chosen:
-            return  # cancelado: no se cambia nada
-        try:
-            config = load_config()
-            config.downloads_root = Path(chosen)
-            save_config(config)
-        except (StlHubError, OSError) as exc:
-            self.vault_view.set_status(to_user_message(exc))
-            return
-        self.vault_view.set_downloads_root(chosen)
-        self.vault_view.set_status(f"Carpeta de descargas: {chosen}")
-
     # ---------- RF-23/RF-24/RF-26: bóveda de credenciales ----------
 
     def _on_test_connection(self, platform: str, secret: str) -> None:
@@ -464,21 +445,7 @@ class MainWindow(QMainWindow):
             return False
         return True
 
-    # ---------- RF-14..RF-20: cola real de descargas (T23, M10) ----------
-
-    def _on_download_requested(self, model: Model3D) -> None:
-        """«Descargar» (tarjeta) → tarea en cola; YA devuelve (RF-28)."""
-        adapter_cls = self._adapter_class_for(model.platform)
-        if adapter_cls is None:
-            self.statusBar().showMessage(
-                f"Plataforma desconocida: «{model.platform}».", 8000
-            )
-            return
-        task = DownloadTask(id=uuid4().hex, model=model, status="queued", progress=0.0)
-        self._download_tasks[task.id] = task
-        self.downloads_view.update_task(task)  # aparece en la vista Descargas
-        self.switch_view("downloads")  # RF-30: se ve la cola
-        self._submit_download(task, adapter_cls)
+    # ---------- RF-45: apertura de la página del diseño ----------
 
     @staticmethod
     def _default_open_url(url: str) -> bool:
@@ -500,42 +467,6 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(
                 "No se pudo abrir la página en el navegador.", 8000
             )
-
-    def _submit_download(
-        self, task: DownloadTask, adapter_cls: type[BaseRepositoryAdapter]
-    ) -> None:
-        """Encola la tarea con el worker real; nunca espera (RF-28)."""
-        credentials = self._current_credentials().get(adapter_cls.platform_name)
-        worker = build_download_worker(
-            adapter_cls(credentials=credentials), self._downloads_config()
-        )
-        self._bridge.schedule(self.download_queue.submit(task, worker))
-
-    def _downloads_config(self) -> AppConfig:
-        """Raíz de descargas vigente (RF-16); ajustes ilegibles → por omisión."""
-        try:
-            return load_config()
-        except StlHubError:
-            return AppConfig()
-
-    def _on_download_progress(self, task: DownloadTask) -> None:
-        """La cola notifica → la fila repinta su barra/estado (RF-15)."""
-        self.downloads_view.update_task(task)
-
-    def _on_retry_requested(self, task_id: str) -> None:
-        """«Reintentar» (RF-18/RF-20): limpia el estado y vuelve a encolar."""
-        task = self._download_tasks.get(task_id)
-        if task is None or task.status != "failed":
-            return
-        adapter_cls = self._adapter_class_for(task.model.platform)
-        if adapter_cls is None:
-            return
-        task.status = "queued"
-        task.progress = 0.0
-        task.error = None
-        task.path = None
-        self.downloads_view.update_task(task)
-        self._submit_download(task, adapter_cls)
 
     # ---------- utilidades de integración ----------
 
@@ -600,7 +531,7 @@ def build_window(
     thumbnail_client: httpx.AsyncClient | None = None,
     open_url: Callable[[str], bool] | None = None,
 ) -> MainWindow:
-    """Ventana principal con las tres vistas navegables (RF-30, cableada T22)."""
+    """Ventana principal con las dos vistas navegables (RF-30, cableada T22)."""
     return MainWindow(
         cache=cache,
         adapter_classes=adapter_classes,

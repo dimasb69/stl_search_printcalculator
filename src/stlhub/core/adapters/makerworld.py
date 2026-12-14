@@ -2,31 +2,16 @@
 # Revalidación: los resultados de búsqueda están server-side en el HTML
 # (<script id="__NEXT_DATA__"> → props.pageProps.designs + total), con los
 # parámetros keyword + offset medidos en vivo.
-# T28 (C3): descarga real RF-35 — endpoint medido de descarga con headers
-# X-BBL-*; el enlace real (`url` del body) se resuelve en `download()` vía el
-# helper compartido `download_resolving` (T25), que valida la extensión RF-36.
 import json
 import re
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
-import httpx
-
 from stlhub.core.adapters.base import HttpGuestAdapter, RequestSpec
-from stlhub.core.errors import DownloadError, NetworkError, PlatformError
+from stlhub.core.errors import PlatformError
 from stlhub.core.models import Model3D, PlatformCapability
 
 _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _RESULTS_PER_PAGE = 20  # diseños por página medidos en vivo
-
-# Cabeceras medidas en vivo contra el endpoint de descarga (plan §2, sonda T24)
-_DOWNLOAD_HEADERS = {
-    "X-BBL-Client-Type": "web",
-    "X-BBL-Client-Version": "00.00.00.01",
-    "X-BBL-App-Source": "makerworld",
-    "X-BBL-Client-Name": "MakerWorld",
-}
 
 
 class MakerWorldAdapter(HttpGuestAdapter):
@@ -95,8 +80,7 @@ class MakerWorldAdapter(HttpGuestAdapter):
             author=creator["name"],
             platform=self.platform_name,
             thumbnail=raw.get("cover"),
-            # T28 (RF-35, plan §4): endpoint MEDIDO de descarga; el enlace real
-            # (`url` del body) se resuelve en `download()` con los headers X-BBL-*
+            # RF-8: enlace normalizado del fichero (endpoint MEDIDO `…/model`).
             download_url=(
                 f"{self.base_url}/api/v1/design-service/design/{raw['id']}/model"
             ),
@@ -107,67 +91,3 @@ class MakerWorldAdapter(HttpGuestAdapter):
             download_count=raw.get("downloadCount"),
         )
 
-    # -- descarga real (C3/T28: RF-35, RF-36)
-    async def download(
-        self,
-        model: Model3D,
-        dest: Path,
-        *,
-        on_progress: Callable[[float], None] | None = None,
-    ) -> Path:
-        """RF-35: resuelve el enlace real en el endpoint y descarga (RF-15).
-
-        La URL del modelo es el endpoint `…/model` (sin extensión): el helper
-        compartido la pasa por `_resolve_download_link`, valida la extensión
-        del resultado (RF-36) y solo entonces escribe en `dest`.
-        """
-        return await self.download_resolving(
-            model, dest, self._resolve_download_link, on_progress=on_progress
-        )
-
-    async def _resolve_download_link(self, model: Model3D) -> str:
-        """RF-35: `GET …/design/{id}/model?type=download` (headers X-BBL-*) → `url`.
-
-        `[NECESITA ACLARACIÓN: shape del 200 de MakerWorld]`: el gate de
-        invitado (403 `Please log in to download models.`, re-sondeado en vivo
-        el 2026-11-19) impide verificarlo sin credenciales; el 200 se diseña
-        según la especificación declarada `{url, name}` (inferida del JS).
-        """
-        try:
-            resp = await self._send(
-                RequestSpec(
-                    "GET",
-                    model.download_url,
-                    params={"type": "download"},
-                    headers=_DOWNLOAD_HEADERS,
-                )
-            )
-        except (httpx.HTTPError, OSError) as exc:
-            # las excepciones de curl_cffi descienden de OSError (RF-31/RF-32)
-            raise NetworkError(
-                f"«{self.platform_name}» no responde. "
-                "No se pudo resolver el enlace de descarga.",
-                detail=str(exc),
-            ) from exc
-        if resp.status_code == 403:
-            # Gate medido en vivo (sondas T24/T28): «Please log in to download
-            # models.» → motivo real traducido, sin el error crudo en inglés y
-            # SIN reintento en bucle (la cola lo deja «Fallida» reintenable).
-            raise DownloadError(
-                f"«{self.platform_name}» no permite descargar sin iniciar "
-                f"sesión (HTTP 403): la plataforma pide iniciar sesión para "
-                "bajar este modelo. Puedes reintentar la descarga."
-            )
-        if resp.status_code >= 400:
-            # RF-36: fallo honesto en español (demás errores del endpoint)
-            raise DownloadError(
-                f"«{self.platform_name}» no pudo resolver la descarga "
-                f"(HTTP {resp.status_code}); reinténtalo más tarde."
-            )
-        try:
-            data = resp.json()
-        except ValueError:
-            data = None
-        url = data.get("url") if isinstance(data, dict) else None
-        # sin `url` usable → el helper emite su mensaje honesto (RF-36)
-        return url if isinstance(url, str) else ""

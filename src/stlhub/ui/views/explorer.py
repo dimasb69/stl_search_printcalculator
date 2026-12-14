@@ -1,11 +1,12 @@
 # src/stlhub/ui/views/explorer.py — vista Explorador (spec 001, T17)
-# RF-12: cuadrícula paginada de tarjetas con miniatura, título, autor,
-#        plataforma y botón de descarga.
+# RF-12: cuadrícula paginada de tarjetas con miniatura, título, autor y
+#        plataforma (enmienda C8: el botón de descarga queda fuera).
 # RF-13 (en la vista): la miniatura se sirve de la caché local si existe
 #        (sin volver a descargarla). Capa fina: sin red ni lógica de negocio.
+# RF-64 (C8): pulsar la miniatura pide la ventana de zoom (la ventana decide).
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -28,11 +29,12 @@ NO_THUMBNAIL_TEXT = "Sin miniatura"
 
 
 class ModelCard(QFrame):
-    """Tarjeta de resultado: miniatura + título + autor + plataforma + descarga."""
+    """Tarjeta de resultado: miniatura + título + autor + plataforma."""
 
-    download_requested = Signal(object)  # Model3D
     # RF-45 (C5): piden abrir la página pública del diseño (la ventana decide)
     page_open_requested = Signal(str)  # URL de la página (nunca download_url)
+    # RF-64 (C8): piden ampliar la miniatura pulsada (la ventana decide)
+    thumbnail_zoom_requested = Signal(object)  # Model3D
 
     def __init__(self, model: Model3D, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -43,22 +45,20 @@ class ModelCard(QFrame):
         self.thumbnail_label.setFixedSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
         self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.thumbnail_label.setWordWrap(True)
+        # RF-64 (C8): la miniatura es clicable (cursor de mano) solo cuando
+        # hay imagen; el filtro emite la petición de zoom en el clic izquierdo.
+        self.thumbnail_label.installEventFilter(self)
 
         self.title_label = QLabel(model.title)
         self.title_label.setWordWrap(True)
         self.author_label = QLabel(model.author)
         self.platform_label = QLabel(model.platform)
-        self.download_button = QPushButton("Descargar")
-        self.download_button.clicked.connect(
-            lambda: self.download_requested.emit(self.model)
-        )
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.thumbnail_label, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.title_label)
         layout.addWidget(self.author_label)
         layout.addWidget(self.platform_label)
-        layout.addWidget(self.download_button)
 
         # RF-44 (C5): control de enlace SOLO si la plataforma conoce la URL de
         # la página; sin ella no se crea jamás (nunca un enlace roto).
@@ -72,7 +72,19 @@ class ModelCard(QFrame):
             self.page_button.clicked.connect(
                 lambda: self.page_open_requested.emit(self.model.page_url or "")
             )
-            layout.addWidget(self.page_button)  # DEBAJO de «Descargar»
+            layout.addWidget(self.page_button)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt)
+        """RF-64: clic en la miniatura con imagen → pide el zoom (RF-64)."""
+        if (
+            obj is self.thumbnail_label
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+            and self._has_thumbnail
+        ):
+            self.thumbnail_zoom_requested.emit(self.model)
+            return True
+        return super().eventFilter(obj, event)
 
     def set_thumbnail(self, path: Path | None) -> None:
         """Muestra la miniatura desde disco (caché local, RF-13) o el aviso."""
@@ -92,6 +104,11 @@ class ModelCard(QFrame):
                 self._has_thumbnail = True
         if not self._has_thumbnail:
             self.thumbnail_label.setText(NO_THUMBNAIL_TEXT)
+        self.thumbnail_label.setCursor(
+            Qt.CursorShape.PointingHandCursor
+            if self._has_thumbnail
+            else Qt.CursorShape.ArrowCursor
+        )
 
     def has_thumbnail(self) -> bool:
         return self._has_thumbnail
@@ -101,9 +118,10 @@ class ExplorerView(QWidget):
     """RF-12: cuadrícula paginada de tarjetas + controles de paginación."""
 
     page_requested = Signal(int)  # la UI pide otra página (nunca bloquea: RF-28)
-    download_requested = Signal(object)  # Model3D pulsado en una tarjeta
     page_open_requested = Signal(str)  # RF-45 (C5): abrir la página del diseño
     search_requested = Signal(str)  # el usuario lanza una búsqueda (texto recortado)
+    # RF-64 (C8): miniatura pulsada → (model, path|None) resuelto en la caché
+    thumbnail_zoom_requested = Signal(object)
 
     def __init__(
         self, cache: ThumbnailCache | None = None, parent: QWidget | None = None
@@ -183,8 +201,8 @@ class ExplorerView(QWidget):
 
         for index, model in enumerate(page.items):
             card = ModelCard(model)
-            card.download_requested.connect(self.download_requested.emit)
             card.page_open_requested.connect(self.page_open_requested.emit)
+            card.thumbnail_zoom_requested.connect(self._on_card_thumbnail_zoom)
             card.set_thumbnail(self._thumbnail_for(model))
             self._grid.addWidget(card, index // GRID_COLUMNS, index % GRID_COLUMNS)
             self._cards.append(card)
@@ -215,6 +233,10 @@ class ExplorerView(QWidget):
         if self._cache is None or not model.thumbnail:
             return None
         return self._cache.get(model.thumbnail)
+
+    def _on_card_thumbnail_zoom(self, model: Model3D) -> None:
+        """RF-64: resuelve el path en la caché local (sin red) y lo re-emite."""
+        self.thumbnail_zoom_requested.emit((model, self._thumbnail_for(model)))
 
     def set_thumbnail_for(self, model_id: str, path: Path) -> None:
         """RF-41 (C4): pinta la miniatura resolviendo la tarjeta por `id`.

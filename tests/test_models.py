@@ -1,6 +1,6 @@
 # tests/test_models.py — T3 (M1): contratos Pydantic en core/models.py
 # RF-8 (modelo normalizado), RF-9 (paginación); cobertura adicional de los
-# contratos PlatformCapability, Credentials y DownloadTask del plan.
+# contratos PlatformCapability y Credentials del plan.
 from datetime import datetime
 
 import pytest
@@ -8,7 +8,6 @@ from pydantic import ValidationError
 
 from stlhub.core.models import (
     Credentials,
-    DownloadTask,
     Model3D,
     Page,
     PlatformCapability,
@@ -136,43 +135,6 @@ def test_credentials_optional_secret_fields():
 def test_credentials_requires_platform():
     with pytest.raises(ValidationError):
         Credentials(api_key="k")
-
-
-# ---------- DownloadTask (RF-14/15/18/20: contrato) ----------
-
-
-def test_download_task_valid():
-    t = DownloadTask(
-        id="t-1",
-        model=Model3D(**VALID_MODEL),
-        status="queued",
-        progress=0.0,
-        path=None,
-        error=None,
-    )
-    assert t.status == "queued"
-    assert t.progress == 0.0
-
-
-def test_download_task_rejects_bad_status():
-    with pytest.raises(ValidationError):
-        DownloadTask(
-            id="t-2",
-            model=Model3D(**VALID_MODEL),
-            status="downloading",
-            progress=0.0,
-        )
-
-
-def test_download_task_rejects_out_of_range_progress():
-    """progress acotado a 0.0..1.0."""
-    with pytest.raises(ValidationError):
-        DownloadTask(
-            id="t-3",
-            model=Model3D(**VALID_MODEL),
-            status="running",
-            progress=1.5,
-        )
 
 
 # ---------- T45 (C5): RF-43 — página pública del diseño (enmienda RF-8) ----------

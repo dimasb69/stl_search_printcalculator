@@ -1,10 +1,7 @@
 # src/stlhub/ui/views/vault_view.py — Bóveda/Configuración (spec 001, T18)
-# RF-30: tercera vista — credenciales de plataformas (bóveda, RF-21..RF-27) y
-#        ajustes (ruta de descargas, RF-25).
+# RF-30: vista de credenciales de plataformas (bóveda, RF-21..RF-27).
 # La UI solo emite peticiones (signals); guardar/probar vive en core y se
 # conecta desde el arranque (RF-28: nada bloqueante en el hilo de Qt).
-from pathlib import Path
-
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -34,11 +31,9 @@ class VaultView(QWidget):
 
     save_requested = Signal(str, str)  # plataforma, secreto
     test_connection_requested = Signal(str, str)  # plataforma, secreto
-    choose_downloads_root_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._downloads_root = ""
 
         heading = QLabel("Bóveda de credenciales")
         self.platform_combo = QComboBox()
@@ -61,12 +56,6 @@ class VaultView(QWidget):
             lambda: self.test_connection_requested.emit(self.platform(), self.secret())
         )
 
-        settings_heading = QLabel("Configuración")
-        self.downloads_root_label = QLabel("—")
-        self.downloads_root_label.setWordWrap(True)
-        self.choose_root_button = QPushButton("Cambiar…")
-        self.choose_root_button.clicked.connect(self.choose_downloads_root_requested.emit)
-
         root = QVBoxLayout(self)
         root.addWidget(heading)
         form = QHBoxLayout()
@@ -81,12 +70,6 @@ class VaultView(QWidget):
         buttons.addStretch(1)
         root.addLayout(buttons)
         root.addWidget(self.status_label)
-        root.addWidget(settings_heading)
-        path_row = QHBoxLayout()
-        path_row.addWidget(QLabel("Carpeta de descargas:"))
-        path_row.addWidget(self.downloads_root_label, stretch=1)
-        path_row.addWidget(self.choose_root_button)
-        root.addLayout(path_row)
         root.addStretch(1)
 
     # ----- credenciales -----
@@ -106,12 +89,3 @@ class VaultView(QWidget):
     def set_status(self, text: str) -> None:
         """Resultado visible de «probar conexión» o de guardar (RF-23/RF-24)."""
         self.status_label.setText(text)
-
-    # ----- configuración -----
-
-    def set_downloads_root(self, path: str | Path) -> None:
-        self._downloads_root = str(path)
-        self.downloads_root_label.setText(self._downloads_root)
-
-    def downloads_root(self) -> str:
-        return self._downloads_root

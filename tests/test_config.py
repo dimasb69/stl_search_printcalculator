@@ -1,9 +1,7 @@
-# tests/test_config.py — T4 (M1): rutas platformdirs y ajustes
-# RF-13 (caché de miniaturas en platformdirs, límite configurable),
-# RF-16 (raíz configurable + subestructura {Plataforma}/{Modelo}),
-# RF-25 (elegir la ruta de descargas).
+# tests/test_config.py — T4 (M1): ajustes platformdirs (C8: sin rutas de
+# descargas — RF-16/RF-25 fuera) — RF-13 (caché de miniaturas en
+# platformdirs, límite configurable).
 import json
-from pathlib import Path
 
 import pytest
 
@@ -11,33 +9,9 @@ from stlhub.core.config import (
     AppConfig,
     config_file,
     load_config,
-    model_download_dir,
     save_config,
     thumbnail_cache_dir,
 )
-
-
-def test_default_downloads_root_is_descargas():
-    """RF-16: raíz por defecto /Descargas (home/Descargas)."""
-    cfg = AppConfig()
-    assert cfg.downloads_root.name == "Descargas"
-    assert cfg.downloads_root.is_absolute()
-
-
-def test_downloads_root_is_configurable():
-    """RF-25: el usuario puede elegir la ruta de descargas."""
-    cfg = AppConfig(downloads_root=Path("/mnt/datos/models3d"))
-    assert cfg.downloads_root == Path("/mnt/datos/models3d")
-    saved = model_download_dir(cfg, "Printables", "Benchy")
-    assert saved == Path("/mnt/datos/models3d/Printables/Benchy")
-
-
-def test_substructure_platform_model_always_present():
-    """RF-16: la subestructura {Plataforma}/{Modelo} siempre está en la ruta."""
-    cfg = AppConfig(downloads_root=Path("/tmp/dl"))
-    path = model_download_dir(cfg, "Thingiverse", "Hook")
-    assert path.parts[-2:] == ("Thingiverse", "Hook")
-    assert path.parent.parent == Path("/tmp/dl")
 
 
 def test_thumbnail_cache_uses_platformdirs():
@@ -64,19 +38,18 @@ def test_config_file_lives_in_platformdirs_config():
 
 
 def test_save_and_load_config_roundtrip(tmp_path, monkeypatch):
-    """RF-25: elegir ruta → persistir → recargar conserva la elección."""
+    """Ajustes → persistir → recargar conserva los valores (sin rutas de descarga)."""
     monkeypatch.setattr("stlhub.core.config.config_file", lambda: tmp_path / "config.json")
-    cfg = AppConfig(downloads_root=tmp_path / "mis descargas")
+    cfg = AppConfig(page_size=42)
     save_config(cfg)
     loaded = load_config()
-    assert loaded.downloads_root == cfg.downloads_root
+    assert loaded.page_size == 42
 
 
 def test_load_config_defaults_when_missing(tmp_path, monkeypatch):
     """Sin fichero de ajustes → valores por defecto (no falla)."""
     monkeypatch.setattr("stlhub.core.config.config_file", lambda: tmp_path / "nope.json")
     loaded = load_config()
-    assert loaded.downloads_root.name == "Descargas"
     assert loaded.page_size == 24
 
 
@@ -93,6 +66,6 @@ def test_load_config_rejects_corrupt_json(tmp_path, monkeypatch):
 def test_saved_config_is_valid_json_file(tmp_path, monkeypatch):
     """El fichero de ajustes es JSON legible (sin secretos)."""
     monkeypatch.setattr("stlhub.core.config.config_file", lambda: tmp_path / "config.json")
-    save_config(AppConfig(downloads_root=Path("/x")))
+    save_config(AppConfig(page_size=42))
     data = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
-    assert data["downloads_root"] == "/x"
+    assert data["page_size"] == 42

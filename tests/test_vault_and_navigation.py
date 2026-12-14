@@ -1,11 +1,9 @@
 # tests/test_vault_and_navigation.py — T18 (M6): Bóveda/Configuración +
-# navegación entre las tres vistas.
-# RF-30: el sistema ofrece tres vistas — Explorador unificado, Gestor de
-#        descargas y Bóveda/Configuración — navegables.
-# RF-15 (complemento): el gestor de descargas vive como vista navegable.
+# navegación entre las vistas (enmienda C8: DOS vistas).
+# RF-30 (enmienda C8): el sistema ofrece Explorador unificado y
+#        Bóveda/Configuración — navegables. La vista Descargas se dio de baja.
 # Qt offscreen (tests/conftest.py).
 from stlhub.ui.app import MainWindow, build_window, create_application
-from stlhub.ui.views.downloads import DownloadsView
 from stlhub.ui.views.explorer import ExplorerView
 from stlhub.ui.views.vault_view import VaultView
 
@@ -15,17 +13,17 @@ def make_window() -> MainWindow:
     return build_window()
 
 
-# ---------- RF-30: tres vistas ----------
+# ---------- RF-30 (enmienda C8): dos vistas ----------
 
 
-def test_main_window_offers_exactly_the_three_spec_views():
-    """RF-30: Explorador unificado + Gestor de descargas + Bóveda/Config."""
+def test_main_window_offers_exactly_the_two_spec_views():
+    """RF-30 (C8): Explorador unificado + Bóveda/Configuración navegables."""
     window = make_window()
-    assert window.view_names() == ("explorer", "downloads", "vault")
+    assert window.view_names() == ("explorer", "vault")
     assert isinstance(window.explorer_view, ExplorerView)
-    assert isinstance(window.downloads_view, DownloadsView)
     assert isinstance(window.vault_view, VaultView)
-    assert window.stack().count() == 3  # las tres montadas
+    assert not hasattr(window, "downloads_view")  # vista dada de baja (C8)
+    assert window.stack().count() == 2  # las dos montadas
 
 
 def test_default_view_is_explorer_and_title_kept():
@@ -38,18 +36,13 @@ def test_default_view_is_explorer_and_title_kept():
 def test_navigation_buttons_exist_in_spanish():
     window = make_window()
     buttons = window.nav_buttons()
-    assert set(buttons) == {"explorer", "downloads", "vault"}
+    assert set(buttons) == {"explorer", "vault"}  # C8: sin «Descargas»
     assert buttons["explorer"].text() == "Explorador"
-    assert buttons["downloads"].text() == "Descargas"
     assert buttons["vault"].text() == "Bóveda / Configuración"
 
 
 def test_switch_view_changes_the_visible_view():
     window = make_window()
-    window.switch_view("downloads")
-    assert window.current_view_name() == "downloads"
-    assert window.current_view() is window.downloads_view
-
     window.switch_view("vault")
     assert window.current_view_name() == "vault"
     assert window.current_view() is window.vault_view
@@ -60,8 +53,6 @@ def test_switch_view_changes_the_visible_view():
 
 def test_clicking_nav_buttons_navigates():
     window = make_window()
-    window.nav_buttons()["downloads"].click()
-    assert window.current_view_name() == "downloads"
     window.nav_buttons()["vault"].click()
     assert window.current_view_name() == "vault"
     window.nav_buttons()["explorer"].click()
@@ -123,20 +114,6 @@ def test_status_message_is_shown_in_spanish():
     view = VaultView()
     view.set_status("Conexión verificada con «Printables».")
     assert view.status_label.text() == "Conexión verificada con «Printables»."
-
-
-def test_downloads_root_is_shown_and_changeable():
-    """RF-30 (configuración): la ruta de descargas se muestra y se puede elegir."""
-    create_application()
-    view = VaultView()
-    view.set_downloads_root("/home/u/Descargas")
-    assert view.downloads_root() == "/home/u/Descargas"
-    assert "/home/u/Descargas" in view.downloads_root_label.text()
-
-    emitted: list[str] = []
-    view.choose_downloads_root_requested.connect(lambda: emitted.append("go"))
-    view.choose_root_button.click()
-    assert emitted == ["go"]
 
 
 def test_secret_is_not_displayed_anywhere_in_labels():

@@ -56,7 +56,6 @@ def test_requirements_contains_declared_stack():
         "cryptography",
         "keyring",
         "platformdirs",
-        "trimesh",
         "pytest",
         "ruff",
     ):

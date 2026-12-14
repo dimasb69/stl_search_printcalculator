@@ -1,8 +1,10 @@
 # tests/test_explorer_view.py — T17 (M6): vista Explorador.
-# RF-12: cuadrícula paginada de tarjetas con miniatura, título, autor,
-#        plataforma y botón de descarga.
+# RF-12 (enmienda C8): cuadrícula paginada de tarjetas con miniatura,
+#        título, autor y plataforma.
 # RF-13 (en la vista): las miniaturas se muestran desde la caché local
 #        (sin volver a descargar). Qt en modo offscreen (tests/conftest.py).
+from PySide6.QtWidgets import QPushButton
+
 from stlhub.core.models import Model3D, Page
 from stlhub.core.thumbnails import ThumbnailCache
 from stlhub.ui.app import create_application
@@ -52,15 +54,18 @@ def test_grid_shows_one_card_per_result_in_order():
     assert [card.model.id for card in cards] == [str(i) for i in range(5)]
 
 
-def test_card_shows_title_author_platform_and_download_button():
+def test_card_shows_title_author_platform_without_download_controls():
+    """RF-12 (enmienda C8): título, autor y plataforma; SIN control de descarga."""
     view = make_view()
     view.set_page(make_page(1))
     card = view.cards()[0]
     assert card.title_label.text() == "Modelo 0"
     assert card.author_label.text() == "Autor 0"
     assert card.platform_label.text() == "Printables"
-    assert card.download_button.text() == "Descargar"
-    assert card.download_button.isVisible() or card.download_button.isEnabled()
+    # C8: la tarjeta no ofrece ningún botón de descarga (flujo dado de baja).
+    button_texts = [button.text() for button in card.findChildren(QPushButton)]
+    assert "Descargar" not in button_texts
+    assert not hasattr(card, "download_requested")
 
 
 def test_set_page_replaces_previous_results_without_duplicates():
@@ -131,16 +136,6 @@ def test_disabled_buttons_do_not_request_pages():
 
 
 # ---------- RF-12: botón de descarga de la tarjeta ----------
-
-
-def test_download_button_emits_model_from_card():
-    view = make_view()
-    view.set_page(make_page(1))
-    emitted: list[Model3D] = []
-    view.download_requested.connect(emitted.append)
-    view.cards()[0].download_button.click()
-    assert len(emitted) == 1
-    assert emitted[0].id == "0"
 
 
 # ---------- RF-13 en la vista: miniaturas desde caché ----------
@@ -235,7 +230,7 @@ def test_search_bar_stays_outside_the_scroll_area():
         )
 
 
-# ---------- T48 (C5): RF-44 — icono de enlace bajo «Descargar» ----------
+# ---------- T48 (C5): RF-44 — icono de enlace bajo la miniatura (C8) ----------
 
 
 def _linked_page(count: int = 1) -> Page:
@@ -256,15 +251,15 @@ def _linked_page(count: int = 1) -> Page:
     return Page(items=items, page=1, page_size=24, total=count, has_next=False)
 
 
-def test_card_with_page_url_shows_link_button_below_download():
-    """RF-44: con `page_url` → control visible DEBAJO de «Descargar»."""
+def test_card_with_page_url_shows_link_button_below_the_thumbnail():
+    """RF-44 (enmienda C8): con `page_url` → control visible bajo la miniatura."""
     view = make_view()
     view.set_page(_linked_page())
     card = view.cards()[0]
     assert card.page_button is not None
     assert card.page_button.isEnabled()
     layout = card.layout()
-    assert layout.indexOf(card.page_button) > layout.indexOf(card.download_button)
+    assert layout.indexOf(card.page_button) > layout.indexOf(card.thumbnail_label)
     assert card.page_button.toolTip() == "https://www.printables.com/model/0-modelo-0"
     assert card.page_button.accessibleName() == (
         "Abrir la página del diseño en el navegador"

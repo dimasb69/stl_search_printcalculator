@@ -1,7 +1,7 @@
 # tests/test_calculator_wiring.py — T56/T57/T58 (M14, C6): ventana de la
 # calculadora: estructura (RF-48/49), botón + recálculo (RF-47/50/57/63) y
 # persistencia de los valores (RF-58/59/32).
-# RF-12/RF-30 intactos: `explorer.py` sin tocar y las 3 vistas navegables.
+# RF-12/RF-30 (enmienda C8): `explorer.py` sin tocar y las 2 vistas navegables.
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -146,7 +146,7 @@ def open_calculator(window) -> CalculatorWindow:
 
 
 def test_main_window_has_a_calculator_button_after_the_view_buttons(tmp_path, monkeypatch):
-    """RF-47/RF-30: botón tras el stretch, FUERA del grupo de vistas (3 vistas)."""
+    """RF-47/RF-30: botón tras el stretch, FUERA del grupo de vistas (2 vistas)."""
     # Aislamiento RF-58: NUNCA leer ni escribir la config real del usuario.
     monkeypatch.setattr(
         "stlhub.core.config.config_file", lambda: tmp_path / "config.json"
@@ -155,7 +155,7 @@ def test_main_window_has_a_calculator_button_after_the_view_buttons(tmp_path, mo
     close_calculator_windows()
     create_application()
     window = build_window()
-    assert window.VIEW_NAMES == ("explorer", "downloads", "vault")  # RF-30
+    assert window.VIEW_NAMES == ("explorer", "vault")  # RF-30 (C8)
     assert hasattr(window, "calculator_button")
     nav_host = window.centralWidget().layout().itemAt(0).widget()
     layout = nav_host.layout()
@@ -186,7 +186,7 @@ def test_clicking_the_calculator_button_opens_the_window_without_touching_the_vi
     window = build_window()
     first = open_calculator(window)
     assert window.current_view_name() == "explorer"  # RF-30: sin cambios
-    assert window.stack().count() == 3
+    assert window.stack().count() == 2  # RF-30 (C8): las dos vistas intactas
     second = open_calculator(window)  # re-pulsar → misma instancia
     assert second is first
 

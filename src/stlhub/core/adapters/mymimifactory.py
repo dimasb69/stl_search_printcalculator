@@ -1,17 +1,9 @@
 # src/stlhub/core/adapters/mymimifactory.py — adaptador invitado MyMiniFactory (T6)
 # Revalidación: búsqueda real en https://www.myminifactory.com/api/search
 # (objectResults + totalObjects, paginado con page), medido en vivo.
-# T27 (C3): descarga real RF-35/RF-36 — `download()` resuelve el `302` de
-# `/download/{obj_id}` a mano (`follow=False`) y valida el `Location` del CDN
-# ANTES de escribir, con el helper compartido `download_resolving` (T25).
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
-import httpx
-
 from stlhub.core.adapters.base import HttpGuestAdapter, RequestSpec
-from stlhub.core.errors import DownloadError, NetworkError
 from stlhub.core.models import Model3D, PlatformCapability
 
 
@@ -68,46 +60,3 @@ class MyMiniFactoryAdapter(HttpGuestAdapter):
             download_count=None,  # la fuente no informa descargas
         )
 
-    # -- descarga real (C3/T27: RF-35, RF-36)
-    async def download(
-        self,
-        model: Model3D,
-        dest: Path,
-        *,
-        on_progress: Callable[[float], None] | None = None,
-    ) -> Path:
-        """RF-35: resuelve el enlace real (302) y descarga con progreso (RF-15).
-
-        La URL del modelo (`/download/{obj_id}`) no es un fichero: el helper
-        compartido la pasa por `_resolve_download_link`, valida la extensión
-        del resultado (RF-36) y solo entonces escribe en `dest`.
-        """
-        return await self.download_resolving(
-            model, dest, self._resolve_download_link, on_progress=on_progress
-        )
-
-    async def _resolve_download_link(self, model: Model3D) -> str:
-        """RF-35: `GET /download/{obj_id}` con `follow=False` → lee el `Location`.
-
-        El `302` se sigue a mano (decisión 1 del plan) para poder validar la
-        extensión del CDN ANTES de escribir (RF-36): con `follow=True` la
-        respuesta sería ya el fichero y la guardia llegaría tarde.
-        """
-        try:
-            resp = await self._send(
-                RequestSpec("GET", model.download_url, follow=False)
-            )
-        except (httpx.HTTPError, OSError) as exc:
-            # las excepciones de curl_cffi descienden de OSError (RF-31/RF-32)
-            raise NetworkError(
-                f"«{self.platform_name}» no responde. "
-                "No se pudo resolver el enlace de descarga.",
-                detail=str(exc),
-            ) from exc
-        location = resp.headers.get("location", "")
-        if not location:
-            raise DownloadError(
-                f"«{self.platform_name}» no devolvió un enlace de descarga "
-                f"(HTTP {resp.status_code}); reinténtalo más tarde."
-            )
-        return location

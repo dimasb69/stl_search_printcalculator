@@ -6,7 +6,6 @@
 # RF-28: la apertura es una llamada local al SO en el hilo de Qt (sin await).
 # Patrones: test_ui_wiring.py (T22) y test_thumbnail_wiring.py (T39).
 import asyncio
-from pathlib import Path
 
 import qasync
 
@@ -74,8 +73,6 @@ class LinkedAdapter(BaseRepositoryAdapter):
             has_next=True,
         )
 
-    async def download(self, model: Model3D, dest: Path) -> Path:
-        return dest
 
 
 def fresh_loop():
@@ -110,7 +107,7 @@ async def search_and_click(window: MainWindow) -> None:
 
 def test_clicking_the_card_link_emits_page_open_requested_with_the_url():
     """RF-45: clic en `page_button` → `page_open_requested` con EXACTAMENTE
-    `page_url` (nunca `download_url`); «Descargar» sigue emitiendo su señal."""
+    `page_url` (nunca `download_url`)."""
     create_application()
     view = ExplorerView()
     view.set_page(
@@ -123,18 +120,12 @@ def test_clicking_the_card_link_emits_page_open_requested_with_the_url():
         )
     )
     seen: list[str] = []
-    downloads: list[object] = []
     view.page_open_requested.connect(seen.append)
-    view.download_requested.connect(downloads.append)
 
     card: ModelCard = view.cards()[0]
     assert card.page_button is not None
     card.page_button.click()
     assert seen == [PAGE_URL]
-
-    # Regresión: «Descargar» no se toca (RF-12/RF-35)
-    card.download_button.click()
-    assert downloads == [card.model]
 
 
 # ---------- RF-45: apertura con el opener inyectado ----------
